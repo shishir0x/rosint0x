@@ -5,10 +5,12 @@ import { createPostLookup, fetchWithBackoff } from "./postLookup.js";
 import { arcticFirst } from "./arcticFirst.js";
 import { readSearchParams, buildSearchUrl } from "./searchParams.js";
 import { formatExportItems, toCsv, toJson, downloadTextFile } from "./exportResults.js";
+import { parseRedditLink } from "./parseRedditLink.js";
+import ThreadView from "./ThreadView.jsx";
 
 // ─── API Config ───────────────────────────────────────────────────────────────
 
-const ARCTIC   = "https://arctic-shift.photon-reddit.com";
+const ARCTIC = "https://arctic-shift.photon-reddit.com";
 const PULLPUSH = "https://api.pullpush.io";
 const REDDIT_BASE = "https://www.reddit.com";
 const LIMIT = 100;
@@ -20,194 +22,7 @@ const lookupPost = createPostLookup({ base: ARCTIC });
 // Adding a name here makes the site refuse to query the archives for it.
 // SHA-256 hashes of removed usernames (lowercased, "u/" stripped).
 // Hashed so the names appear nowhere in the repo or the shipped bundle.
-const BLOCKED_HASHES = [
-    "8bd59e71d4a48c92f73d33cfb78ef5a269522357c0588b4b9445d47aaca52405",
-    "b8d2f2804ee639cb85854c23f923c62e9885c109de66f38ba54defdfb6e1660c",
-    "583be79a3d8aee4309ba3d41d01422159077cc8aae9de40595c1f2831a38f8da",
-    "bec537572fbafac5d44dfb065d815ebd4d21861e93587c358e75b0d2ef8dbba6",
-    "af73b329e7b4d79252e07829c5a9634d3d48e199a306bff3e6904e9588a29a1e",
-    "7d63776df7e0f3f0b2887c712f06c6ef2ec232f24dee686d0af3e0b9664acb89",
-    "13cdc20417809368f182116d8003c138f44dbf58f8a8f95fe4b8375613246313",
-    "7ffb36a07c0c8505032b119f0db6cc1851dbbfac30f8aefd3702b58d160c9d3f",
-    "f677d7f57fd90e759d40372ff796563d240c184be9cf3676c820dd1cf5a17461",
-    "7d42355a149b227b525a246d624bdf4351f3059d457095077372a8b64b0609b7",
-    "dd3e1d8fc94877e1970764a7075c1616c6bd02f480e7b4c2e63ac4f00364f925",
-    "ae27b421885247f764ee8753cf7c3e3a3b1c1963618a27a18683347766255e94",
-    "23619d18b6f19ec12fd864c23c4d0ffc1214c25b5a55ec5998ddc6ddeef9df47",
-    "93b378a0b8911af4d5395bb88ddcfbc81f76cc6e8c40defabdcc145e2d022c88",
-    "040cff49d19c5134ccc4cb1a239e199f188a46c42d5cc3e594f7ca7d003daf2e",
-    "17a2b6d95d245f38b387b2e7131af50f39f88943fdec91940038ed4f5f5eb3fb",
-    "2a4c3a5844c8689713583c6af2df8f257b9d17e718dfefa060043799e6e45e17",
-    "29a1c927cf8f595f9adb6551c6cb633c0bf0024541459f73db99a295e5e99e24",
-    "084d1c94a29de378aa8490e420dff45c429a48493eb7a975a70bddcc32003526",
-    "79d21778a44478aa491753befc4fd8f170e1e4b66123549481a7f984caa0ce8d",
-    "da0d42d0b53e491d1c0acf8480f8d73ac4b264ae6b7cdf08f59bab1afb39dc02",
-    "5b90dd4eca41403b8954709c286127f76f6d56aaf235db020ebba53a11fc0132",
-    "d8d0d3a78028ae99d6cc5cf98c846332daeb9865fd1d54f3deee135844a67d5d",
-    "4ffd5cbb86357bcfae141ac6e4859cdd9985dad3116c22feb30e486ae4d379d2",
-    "d336a76c9607e41bc72134037cc1e8818d6548550eb9de32384a6123b50464bd",
-    "756552c5903fd2fb88d8cb9f398eb0ec429e6b7e2581455197c82adaf1ded3ec",
-    "26653de8bd258a0c348b9b3e3bc92235be6e0a09a1656e5365070f4fc6528889",
-    "c23033e8d65daeca5b8878fac380c6a88119140fa9168f63c0940aa2d77a5b6d",
-    "736cb54695611602105f36c7ecfa50cc0c2dc203f739679b884657c526568567",
-    "3f000e3cb52822a4790325a4e7d1925134238d158ae09129d23aee30e07b1e49",
-    "41791bd986b32b7ef22c43687802b23a9b5bcd1cfaff75d37f44806c71bfec44",
-    "fff65ed78c51bacf83c6ef0b58bfb4ea387273c8f336b4693d10597dad14034d",
-    "8ff9e4dc6fa5ceb7ab4f7bfb31253f63b56fd7fad26f943f383989fe4518dd86",
-    "8f596967a0dd7d76d4fe653eeda763d475d0e29734c7d2e70948aeb7cbcca089",
-    "8e1bb9c645ad76c3085cff5272f85230acaeb5d47cc2b214c37381abbd42a96a",
-    "98a8a752238eef907f9e69bdd2ef8a802d2846b20e0eba85efbd8fe7f7f37f73",
-    "92a656b3b5e41de62a21fdc03953d53f9b5698c8a39a7effb2660bb52034c20b",
-    "45c4f2d945d857b55363f7d3229e4e6e14a0b61ead60af9aaf7a8a2ede136fe3",
-    "2ff45adab30d7c6e0b5690c36498916c35e796365f2b3d8e06297d3f8a647642",
-    "436fb7acf92e3fe749226f39452ca2cdb77905cb3c844c30392bb125ecd68572",
-    "7dd1634e9c3658f9ba83126298fb6abc3cf80d42c98975e63b0fec1016181d0f",
-    "aa1ce5a250dfea9a6a896e4c286f5455f4df4265d231ad1e81b62e58782d4c42",
-    "cbb246910799a45592bf6e5c56689eaf4c5f126e0ab15a0d9fe2561828dfbbc8",
-    "01028ef25029a0f7980fe4f7913dbd4971fd7f57546cd84d317e30d963f69d88",
-    "6b01a248ecd6c229aec29c799f2282841da8d5d0310db0a5178ac2e2cfc59c9f",
-    "0606cacac6070843928fee448c74023c497f84fd8fe9792c70928910a4552dc0",
-    "c0a520b1a48cee4cbda1c8c6d7a53660f774e20459dc536726a6d37bdd57cb31",
-    "68aa629eecb8a4be931a406714d01108e1dc271f36fa4d7a625a6aea051979f9",
-    "f1db369cdb945be52691345a150978897a9f51d8f4780be67f8a042860df89f9",
-    "eee98ebf4a5a27181cbdfe07fc6e134d6f69f6459458d28cb918791b5dde9b15",
-    "148682b6ec13b5a2d7c3af93504940e172ffb9ecd8939852b6e9dcfa75be7ec0",
-    "378014fb44e18c9adcad0dc6748bec267ddcd8efa21e48bf2b35b4985b0d3e7f",
-    "a8519803b3bd803fe06c7d33e128baab28daf61b8e9272dd9101664528e8cb6e",
-    "812a2a2a218e67e29e7953ec64f784f93bf8e3e5b472ec0c3c380ec834bbccef",
-    "f791fcc22d559470bc7427ff5003c3583cd8fe423361ce7b6e254b7eb82f2696",
-    "60cbf58bbe7db7da0910f2e55eecf0602b08612234429a79731a5b6a6e7bb613",
-    "5c8eaa30e52203f4ba1636c4055706afad818d7ec6b7475fdb319cf537ac0e71",
-    "2317b657e1713844acfe0195ee45a7af0d7d48dbd1ecfd094603c6dbcd7491f7",
-    "209f4cde08a9cbaf362d0304a5589f9bd87944d36f12329e893a0b30a9e054b5",
-    "401d71835b22f55c5a52bd7b2a4d9c9cd42c8073ce95b88f80f5f43a723a25f2",
-    "8c1fecb83af9aecf17e943b18e3ce12937d99151cbf68dd3eb294c672c24a8ae",
-    "1828ae338086c8f8fc5366a7bf86a145fae6e662e7833c597c37873c44ccf757",
-    "34066647a7368b2dbf0ec1f1415e0e23ecdc8340fdb9a74d0132e529619e3fa0",
-    "e6a0cf39e603716e7a01641afae9930d17225ce18c3e0ce4b9b586dfd045a32c",
-    "3cb9fb9a376a84b290e464cc4d7b442c208c7e25747ca3895c6f8f1a65ab4538",
-    "1a1758564c8899fa784e982fcd11e61235b17c0ab05795deac4b3706fef6511b",
-    "b15b37f137afe4ebc4c252063d994ce6eb0c38644c033f0961a5bbee0c1d17fb",
-    "feacc31099d96b5d5cd1421d03b95fc4ddd7014f5e9e0ffe994e10511155096e",
-    "86797e5a810b1d2e9792da810d2e8bedaaffe0babf86902bef218c1c138e0c77",
-    "58a835fe77843692f683a97869fbb10868dc1291e1ff7809181a3043871d5e5e",
-    "fc9d5879ecfc2cbe373b0bc0cedc42b7173b3038c65a38ac26a26eb7493bda15",
-    "9b30fcb4eaa40234d09779df93d4618b6583f1ff2123ba6d15ba0073a1ab51fc",
-    "80bcce3bd2100fb11911e967b5888126725036191c45185754fc00ad1c3fcaef",
-    "a5878955029538fc83c4b9455631897904511f5cc7b17e063adcdb92a1efa2b6",
-    "2cff215af1fb4c9ad245a34d06cbd5a8bf1fc6af27f316ea1ca8192fcf7e1456",
-    "e0067d9ff9a06080d196960d70b2b21d82193d8d60f8baf9a707bfd97b77383e",
-    "a3d81ba1a3286ca1d2b91e18b9aa2812a9757c4f30c5b4d3607acd4384c3594d",
-    "03b3c4ce11fe81b69d8b9d1864b2f4cbd1b34e2871a55381a71fe9ab7929813f",
-    "d0becc705449859b7bad29a7428420be71c6771f1cdff489d689843c2e7b2123",
-    "88c2fa9f316c565ae1d8b38471cf87d12faf01ec3a1b9f0a754e7ca0f5e8472a",
-    "fe9bc8d43fe79d86eaee74ded066e86e99c9ec4187b60a18d7d47c2afd7cb0a7",
-    "96894db96997d006f6c69fcf4462705cb22c97c32a7f03e53c36da2d828c0ec7",
-    "c0a47b8e6fee1cc476e8daa3e6855b3db6be0b9db27f5a14cfdc0ce892d3c816",
-    "7bd7106e3508833a2612211b6b8bd3a83b0434180d9e7064c4c9fe36582961b0",
-    "5211cb9c054adab44f66bd5cc258e1c7ecc0d92d58cc30eb4f61db85be05bb7f",
-    "cff22e347c080efa81804a8c193a415cfc2a1029913ee9cc7f6b22c476892be9",
-    "07b0f20787b84215112bc285232ddd3879070421fc74433e4e47fb169894639d",
-    "53809227040887baf8de7b00d0122a87be93b9a655d860b57b83533f392e7ece",
-    "c742b90c15d66f769511719842112c3e729e43b0d070d1ba3508336bcfc22000",
-    "082a8f4885578855537937cb7fd9334945976a28e3c49bad7239e2b0a0ca9c4c",
-    "42bf02724cdd8f7612dcab08c3ee9f059ac14f91983d002131327c66ddd6ab58",
-    "dab813f2878c4023d8f56fce6ca9df8ce1d82ea3172ba62951c0b43e3e8fd379",
-    "09e21325e5c1ce0c28f9b036ee0731df241eae80cc5c6341d639f66928288077",
-    "8aa7759913659152f8ed290fff2d9579355a314fc22ee99a1fd573c72fcb9705",
-    "b16dfef0c6628b177286d79e0e6cf9f3dd71cd97535d1644d0aa6b2001701018",
-    "403fb835eaf1ffd2d07ae820748a96bd0cce17673aca15f619bd1b1ebb9935e4",
-    "c9283f78f09f74cb09701abbdd70409012610371a244ec6c1bc4ff8de798f361",
-    "a893099212b4516dc06d353fc9ea58d9e924d0251dc51882e636d78146c0ba28",
-    "d659791f38d74514cf894f7c7ba6dc638f252b99a3c6019070c44d067a9aa821",
-    "7e35f44bd211de69761273dc8f6b25e559cb037e96e1a8ccae453e62981e6002",
-    "141ca7ec169435d1ba016a47d8a6245fe46bcaf1b3be676f7ba084955012578d",
-    "f5fcf3e2f91d70e070eeec501ac4b94ecd52c544be22677e61693513df013558",
-    "3e1bda05379faed3d13191a88196870469a9599d89663e6c29840e7692e795ce",
-    "10cbccee311ea89edd55bc6d438835308191b7611c8cf3ad2eb87f7b65a7732a",
-    "454a1597ebc620325df389f63ac521d240acac722bc984aa259f501e941fdae6",
-    "fad5c5be792cc4e90356b446c714519a33c4afa69e8ff584f063f491509753a5",
-    "6708daba410da752d4b782012b0089a54adea26def52c51a465ce33cef0f951b",
-    "8f8c42ced7be3b8881f6cc22b6ad2a48ad4752dc97a8c560efefa36b9042af38",
-    "54649a63781181b7ebdedc6a483868a4f1999e0d6ddaa359b7e104ad0f652761",
-    "6211f759d043c5d02dfcb2cb0f5f5fdaf36a326e3371a46c7c2d8279f039babb",
-    "a708ca02076264705fa153a090a0f8fcf198a0a26af332cd584bcf364d454ed8",
-    "4207d018946a3f6705c1e8f5c4cb9d70b13899ed603633e54a703134ebd71cbc",
-    "8221f2f4672684a27d78777125678e25f1e486061f40c43a4bf17906fed55182",
-    "b579ed92a9c26078c759519d802ee968afcf86162d532e2160951074a78491e4",
-    "5ca2e98fbde58d23b426d5640fb1ea9d58c6c181dfe23a368508377ecd2f3958",
-    "15d4eceb7c9c7f85e1719a3b677f36d059ec97d97794698cf91ac784d1fa4897",
-    "80811a69a5cd90e6aa4125df9df154519a9de29488bf6def1f0dc970d7892762",
-    "6d0d71131a0c3c648a3741ea2fada2b8a10faece4c5ec1f18d6ae91af4b221b3",
-    "d17670d962fbc7402103ae6e03bf4862b280128e0dbb66f88d078791a64cbc42",
-    "00c8e19cbdece3de91df960d730d516d1ab854239af4e4fb7533dc8317a86542",
-    "5dfa65b0a9a02bfbec68b5a1fc4b04ccabea11c0566e979551ef10efe7a0574c",
-    "298b83ebe0e21afc84cc51a09e78b447c51b5b2c06ad16c9b0aa0ded0af86162",
-    "174435aeacf70863c59d71720b8b1671c293e536b4aa9081e9f55fe6fabd5636",
-    "63dc8f1b3670bcc0c9014508ab551690e4ee8a605e3f47f9295cc6f5f3e2861c",
-    "e57c6b9c56bce3116794aa7aef1d996fe6c961d84918462150d710e55882be8c",
-    "ea05549b29262f7214a31ce4c2d8f69e0f20101a0b8356426a9541267aa16ad3",
-    "43da2ed3aadea895d7ea4596f47263484abe5b86153dc4e88f0b1e5faae8c865",
-    "8c04e53037061d6427b2741b09dd773a512beaa3f5454bace796812f6e17f457",
-    "eecd0d72ccdde1635a92ee9074ae54a5fa1f5d2b3ab7cbc42798e33ea62e9b22",
-    "51f7fc3f685debe89eb31307c3346a94043f2289795699214730e350fcab9af1",
-    "9996a566f088a7e87b0d475346911aca75ad297ee293f99374b59e4d08caa1ac",
-    "e1111040bc7cbde30c9e7be812cd3c82351835dd56601c3a1a3bdb9eda9a3452",
-    "31d27920b41a7a25c77554552869565c466d0044454a8b779d707aa5cf38bc85",
-    "b2e3784f04016bafa051dccc73cc173c7bbcd7e6d1e6d5f71f5cdf949cbd112e",
-    "648c94705d9b39a88e2f50f7b5a2fabcc6580f4797cb424beac1a0bcc9b44ff7",
-    "491253a808b60c23a43b92af1f30dc14387c38112ca6cbb51a6587c4bb5e0f91",
-    "27fa5f2c3d4f3f2ceed5149ca610289c3477fd66fa56e64cf4b4893816b91c3a",
-    "1f58dc9b5db8bd2761f9b6b17ba8f404c36c3883254ddb2d6ff59c399b77a573",
-    "5d51689db289b5bf93df64e1c4be5380f652f876c22fcfa84652de86d1524b17",
-    "e3f8914974911d748e3ae0f8b32a7427b5b41616c87c06f9b87b2d2151fc33ad",
-    "104a71a402af6e4a43c13f6d7b427f7e51c8f14b7530534806200bb898a328e8",
-    "3fda2772a8401a750521bbf89688c70be959805caaa40c4e1049f6a60b1ca3c9",
-    "b930716ed435ee7a52d1040613d1fcf9e86cf7b66c2c92889817e62ea425a275",
-    "39ed96a05c3dc7d4b2a4aae9bfc78c263108cceaf5c3a3d27d61745a47315577",
-    "95a84e64b7a7d4851493092e0e11faf0f4085970263991758d1f427899b2de19",
-    "d417a595db6841f14b82ce2cc8cc26a34ad899a843aa0536238baaf8a33e8299",
-    "8fcc644cf886c6c4128d6e0888657ed301e4c289e97a2257121ab70e9cb560a7",
-    "857c5315e7d7b8fffeb7585938abe183f1b84a93dc883cb469743a0a64287a1c",
-    "1a663cf2607833ed73fb8db63ced4a4543d38d46fac2dfb79cd65a845e3c366b",
-    "ba51b12832d574d7ce8130de765de518e7eec85538937ae4fde77623c639b248",
-    "d824d435f914ed89422591d114ab592370acdeda825aae9f7a972e9914141890",
-    "9e45840323d1abedaf7335c1f2a218f3ad40215728b055daabbb61c91536c27e",
-    "9feb78919f3710dca0ce043015ed451fea09f0eed1634d87dbeb78aa7b8dc2a3",
-    "a52de339d53afb9431a77006cc80ff45883698f848cb27e476934e9c376b12d5",
-    "3fdb686b3c8fba39b97b6c738deb16062d2e9a1d0c3d36d923e20f3943f89b1c",
-    "8f1892e83a216226c7e433a311301e4aeb285a4d461a995920f82a2baeeb7941",
-    "0220fcace7b5620d9f01a87fd865a7693ee981ac9da5d24329532463d47e9c78",
-    "8f0b5322fe73059a7838d05eca6fda8023f239e7d3b094918e4f262d2a69d196",
-    "8cc564b3c6e3bb26f0788c1b91e851630107fce96ea6e63c0201665bb068528e",
-    "66fa7d85b2682cf029cfe392ee32c90572225d87eb9d566f5c6ab5662cf6753d",
-    "519cce7dfdf3c6a4068eb0eb76aff23634e495fbacb46b316c9e8dbf56963ad1",
-    "57ca94617e517614995fa175fc53b8ce495d08f60ebe5fc773157d129abc7cab",
-    "88411516694f308dc097831a35f6be4850f56d1036fc73c5126aba28a78e13c5",
-    "8f76ce5e2a9ea3f5b6d2673e278c887230751fd356fffe0f4b9f2e61af41dd2d",
-    "f46c74d78597f6e60eae3f10da164f18c599d6dbbca7df5d095cc992eb1123fb",
-    "915b77cdb28a907db8fd529ee73e82f579804cda0c8e310f16e65b8d3d33973a",
-    "5140a97a9f1d83430d894887067aca4e7fe0963fe8384fa61572d1f1aabf745a",
-    "01b737ef9b1779d79a824cb8437a601513f9638bbf673b93d7b47cc9f90716ac",
-    "2edc323d2650aa7928889a42009418f84c62765b9a60115f04560ebe7e36b50c",
-    "84d22c264dc1fd149af0b35430da0dccb036c91df828c94cd97361ae8d194966",
-    "0162cda68bc903fa9a45bdb80ec9659373ee3cfee88899da3f045f1a5ebd81bc",
-    "286bd5f92c057db00d43f4e1631c5035c9751253ed6e0c8dbbbce56badf05521",
-    "5e955dc19f8a1834a12926c1e57f19fa4710cea7c2177fde8eb3313f9c6e911e",
-    "5f565ca8ec2421a4921fabce2309b00cee41fdb17090d67b766f98356e2f7bac",
-    "30230ec19f5f66ad4bfe07218cb7ce661553bcb3487b058a33eb246199e137fb",
-    "2bca7ee7d3e19f2a58864c1c9c46d071e19c13c805234121142fc41082ae57a4",
-    "16632346db281bc446824086e7f79bb8d8df224151b22ca1c4551b2455a439c7",
-    "f3934fb334559d7d64d4fcfce891665c441509c58e95f5675e4357f1e975488c",
-    "9d6f71dc4563fff3a36dec592142e7be4e69ca7102179be6aa176c4caf18b230",
-    "bbb9633a1d3e66221476d9a255c80c2f34b22890a90f18c8276847f183233520",
-    "002239a9bf1a6ee069e3f3e4d2f83407fc3524f347f186d5e406a155496e30b8",
-    "ddaa63b863c841dcd864357336608d0c6ad57a34f81a9f509a376c1428188b97",
-    "1544357738b163bf09606374189218a4456dcf428ce607bb065dc1023c589624",
-    "573be854301270e271928c3a9b8b82d556f15ee0a2fa041c20bb42d9e124ffda",
-    "f85e831663ac188e9e48e177c2e83891ea347fa2296b8169d21ecc8b82cba64c",
-    "38ac010bb9d9e17f469d8f0a6b02dba9352846bd4acbae68a33437adac73d6f4"
-];
+const BLOCKED_HASHES = [];
 async function isBlockedUser(name) {
     const norm = normalizeUsername(name).toLowerCase();
     if (!norm) return false;
@@ -557,7 +372,7 @@ function mergeArchives(type, dateFilters, arcticRes, pullpushRes) {
 const IconSearch = () => (
     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-              d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
+            d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
     </svg>
 );
 
@@ -570,14 +385,14 @@ const IconArrowUp = () => (
 const IconComment = () => (
     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-              d="M8 10h.01M12 10h.01M16 10h.01M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2v10z" />
+            d="M8 10h.01M12 10h.01M16 10h.01M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2v10z" />
     </svg>
 );
 
 const IconExternal = () => (
     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-              d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+            d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
     </svg>
 );
 
@@ -611,23 +426,23 @@ const IconChevronRight = () => (
 
 const AnimeFace = () => (
     <svg className="anime-face-svg" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="22" cy="22" r="19" fill="white" opacity="0.97"/>
+        <circle cx="22" cy="22" r="19" fill="white" opacity="0.97" />
         <g className="face-eye-l">
-            <ellipse cx="15" cy="20" rx="4" ry="4.5" fill="#1a1a2e"/>
-            <ellipse cx="15" cy="20" rx="3" ry="3.5" fill="#3a3a6e"/>
-            <circle cx="16.5" cy="18.2" r="1.2" fill="white"/>
-            <circle cx="14" cy="21.5" r="0.5" fill="white" opacity="0.6"/>
+            <ellipse cx="15" cy="20" rx="4" ry="4.5" fill="#1a1a2e" />
+            <ellipse cx="15" cy="20" rx="3" ry="3.5" fill="#3a3a6e" />
+            <circle cx="16.5" cy="18.2" r="1.2" fill="white" />
+            <circle cx="14" cy="21.5" r="0.5" fill="white" opacity="0.6" />
         </g>
         <g className="face-eye-r">
-            <ellipse cx="29" cy="20" rx="4" ry="4.5" fill="#1a1a2e"/>
-            <ellipse cx="29" cy="20" rx="3" ry="3.5" fill="#3a3a6e"/>
-            <circle cx="30.5" cy="18.2" r="1.2" fill="white"/>
-            <circle cx="28" cy="21.5" r="0.5" fill="white" opacity="0.6"/>
+            <ellipse cx="29" cy="20" rx="4" ry="4.5" fill="#1a1a2e" />
+            <ellipse cx="29" cy="20" rx="3" ry="3.5" fill="#3a3a6e" />
+            <circle cx="30.5" cy="18.2" r="1.2" fill="white" />
+            <circle cx="28" cy="21.5" r="0.5" fill="white" opacity="0.6" />
         </g>
-        <ellipse className="face-blush" cx="10" cy="26" rx="4.5" ry="2.2" fill="#fe5301" opacity="0.45"/>
-        <ellipse className="face-blush" cx="34" cy="26" rx="4.5" ry="2.2" fill="#fe5301" opacity="0.45"/>
-        <path d="M17 28 Q22 33 27 28" stroke="#1a1a2e" strokeWidth="1.8" strokeLinecap="round" fill="none"/>
-        <ellipse cx="28" cy="12" rx="3" ry="1.5" fill="white" opacity="0.35" transform="rotate(-30 28 12)"/>
+        <ellipse className="face-blush" cx="10" cy="26" rx="4.5" ry="2.2" fill="#fe5301" opacity="0.45" />
+        <ellipse className="face-blush" cx="34" cy="26" rx="4.5" ry="2.2" fill="#fe5301" opacity="0.45" />
+        <path d="M17 28 Q22 33 27 28" stroke="#1a1a2e" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        <ellipse cx="28" cy="12" rx="3" ry="1.5" fill="white" opacity="0.35" transform="rotate(-30 28 12)" />
     </svg>
 );
 
@@ -733,16 +548,16 @@ function StatusBadges({ item, type }) {
 // ─── Post Card ────────────────────────────────────────────────────────────────
 
 function PostCard({ post, embedded = false }) {
-    const [bodyOpen, setBodyOpen]               = useState(false);
-    const [comments, setComments]               = useState(null); // null = not fetched
-    const [commentsOpen, setCommentsOpen]       = useState(false);
+    const [bodyOpen, setBodyOpen] = useState(false);
+    const [comments, setComments] = useState(null); // null = not fetched
+    const [commentsOpen, setCommentsOpen] = useState(false);
     const [commentsLoading, setCommentsLoading] = useState(false);
-    const [moreCommentsCount, setMoreComments]  = useState(null);
+    const [moreCommentsCount, setMoreComments] = useState(null);
 
-    const thumb   = getPostThumbnail(post);
+    const thumb = getPostThumbnail(post);
     const postUrl = `${REDDIT_BASE}${post.permalink}`;
     const hasBody = post.selftext && post.selftext !== "[deleted]" && post.selftext !== "[removed]";
-    const status  = getStatus(post, "posts");
+    const status = getStatus(post, "posts");
 
     async function handleLoadComments() {
         if (commentsLoading) return;
@@ -751,7 +566,7 @@ function PostCard({ post, embedded = false }) {
         const list = [];
         let more = null;
         for (const item of data) {
-            if (item.kind === "t1")        list.push(item.data);
+            if (item.kind === "t1") list.push(item.data);
             else if (item.kind === "more") more = item.data?.count ?? null;
         }
         setComments(list);
@@ -790,8 +605,8 @@ function PostCard({ post, embedded = false }) {
             </a>
             {post.domain && !post.is_self && (
                 <span className="flex items-center gap-1 text-[#4fbdba] truncate max-w-[200px]">
-                <IconExternal /><span className="truncate">{post.domain}</span>
-            </span>
+                    <IconExternal /><span className="truncate">{post.domain}</span>
+                </span>
             )}
         </>
     );
@@ -836,8 +651,8 @@ function PostCard({ post, embedded = false }) {
                                             <>
                                                 <span>·</span>
                                                 <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-[#272729] text-[#d7dadc] border border-[#343536]">
-                                                {post.link_flair_text}
-                                            </span>
+                                                    {post.link_flair_text}
+                                                </span>
                                             </>
                                         )}
                                     </div>
@@ -857,7 +672,7 @@ function PostCard({ post, embedded = false }) {
                                             onClick={(e) => { e.preventDefault(); e.stopPropagation(); window.open(thumb, "_blank", "noopener,noreferrer"); }}
                                             className="w-[70px] h-[52px] rounded overflow-hidden bg-[#272729] cursor-zoom-in">
                                             <img src={thumb} alt="" width="70" height="52" className="w-full h-full object-cover" loading="lazy"
-                                                 onError={(e) => { e.target.style.display = "none"; }} />
+                                                onError={(e) => { e.target.style.display = "none"; }} />
                                         </div>
                                     </HoverImageHint>
                                 )}
@@ -945,12 +760,12 @@ function ParentChain({ parentId }) {
                     <div className="flex-1 px-3 py-2.5 min-w-0">
                         <div className="flex items-center gap-1.5 text-[11px] text-[#818384] mb-1 flex-wrap">
                             <a href={`${REDDIT_BASE}/r/${comment.subreddit}`} target="_blank" rel="noopener noreferrer"
-                               className="font-medium text-[#d7dadc] hover:underline">
+                                className="font-medium text-[#d7dadc] hover:underline">
                                 {comment.subreddit_name_prefixed || `r/${comment.subreddit}`}
                             </a>
                             <span>by</span>
                             <a href={`${REDDIT_BASE}/u/${comment.author}`} target="_blank" rel="noopener noreferrer"
-                               className="text-[#d7dadc] hover:underline">
+                                className="text-[#d7dadc] hover:underline">
                                 u/{comment.author}
                             </a>
                             <span>·</span>
@@ -983,18 +798,18 @@ function ParentChain({ parentId }) {
 // ─── Comment Card ─────────────────────────────────────────────────────────────
 
 function CommentCard({ comment, isNested = false, skipPostLoad = false }) {
-    const [collapsed, setCollapsed]           = useState(false);
-    const [lineHovered, setLineHovered]       = useState(false);
-    const [post, setPost]                     = useState(null);
-    const [replies, setReplies]               = useState(null); // null = not yet fetched
+    const [collapsed, setCollapsed] = useState(false);
+    const [lineHovered, setLineHovered] = useState(false);
+    const [post, setPost] = useState(null);
+    const [replies, setReplies] = useState(null); // null = not yet fetched
     const [repliesLoading, setRepliesLoading] = useState(false);
-    const [moreCount, setMoreCount]           = useState(null);
+    const [moreCount, setMoreCount] = useState(null);
 
-    const threadId  = typeof comment.link_id === "string" ? comment.link_id.replace(/^t3_/, "") : undefined;
-    const url       = `${REDDIT_BASE}${comment.permalink}`;
+    const threadId = typeof comment.link_id === "string" ? comment.link_id.replace(/^t3_/, "") : undefined;
+    const url = `${REDDIT_BASE}${comment.permalink}`;
     const threadUrl = threadId ? `${REDDIT_BASE}/comments/${threadId}` : url;
-    const img       = getCommentImage(comment);
-    const status    = getStatus(comment, "comments");
+    const img = getCommentImage(comment);
+    const status = getStatus(comment, "comments");
 
     useEffect(() => {
         if (!threadId || isNested || skipPostLoad) return;
@@ -1013,11 +828,11 @@ function CommentCard({ comment, isNested = false, skipPostLoad = false }) {
         // The response contains the parent comment at the top level;
         // its direct children are nested in replies.data.children
         const parentItem = data.find(item => item.kind === "t1" && item.data?.id === comment.id);
-        const childObjs  = parentItem?.data?.replies?.data?.children || [];
-        const children   = [];
+        const childObjs = parentItem?.data?.replies?.data?.children || [];
+        const children = [];
         let more = null;
         for (const c of childObjs) {
-            if (c.kind === "t1")        children.push(c.data);
+            if (c.kind === "t1") children.push(c.data);
             else if (c.kind === "more") more = c.data?.count ?? null;
         }
         setReplies(children);
@@ -1067,12 +882,12 @@ function CommentCard({ comment, isNested = false, skipPostLoad = false }) {
                     {/* Header — always visible */}
                     <div className="flex items-center gap-1.5 text-[11px] text-[#818384] mb-1.5 flex-wrap">
                         <a href={`${REDDIT_BASE}/r/${comment.subreddit}`} target="_blank" rel="noopener noreferrer"
-                           className="font-medium text-[#d7dadc] hover:underline">
+                            className="font-medium text-[#d7dadc] hover:underline">
                             {comment.subreddit_name_prefixed || `r/${comment.subreddit}`}
                         </a>
                         <span>by</span>
                         <a href={`${REDDIT_BASE}/u/${comment.author}`} target="_blank" rel="noopener noreferrer"
-                           className="text-[#d7dadc] hover:underline">
+                            className="text-[#d7dadc] hover:underline">
                             u/{comment.author}
                         </a>
                         <span>·</span>
@@ -1080,12 +895,12 @@ function CommentCard({ comment, isNested = false, skipPostLoad = false }) {
                         <StatusBadges item={comment} type="comments" />
                         <span>·</span>
                         <a href={threadUrl} target="_blank" rel="noopener noreferrer"
-                           className="text-[#4fbdba] hover:underline flex items-center gap-0.5">
+                            className="text-[#4fbdba] hover:underline flex items-center gap-0.5">
                             view thread <IconExternal />
                         </a>
                         <span>·</span>
                         <a href={url} target="_blank" rel="noopener noreferrer"
-                           className="text-[#4fbdba] hover:underline flex items-center gap-0.5">
+                            className="text-[#4fbdba] hover:underline flex items-center gap-0.5">
                             view comment <IconExternal />
                         </a>
                     </div>
@@ -1107,9 +922,9 @@ function CommentCard({ comment, isNested = false, skipPostLoad = false }) {
                             {img && (
                                 <HoverImageHint hint="Open image in new tab" className="inline-block mt-2">
                                     <a href={img} target="_blank" rel="noopener noreferrer"
-                                       className="block w-24 h-16 rounded overflow-hidden bg-[#272729] cursor-zoom-in">
+                                        className="block w-24 h-16 rounded overflow-hidden bg-[#272729] cursor-zoom-in">
                                         <img src={img} alt="" width="96" height="64" className="w-full h-full object-cover" loading="lazy"
-                                             onError={(e) => { e.target.style.display = "none"; }} />
+                                            onError={(e) => { e.target.style.display = "none"; }} />
                                     </a>
                                 </HoverImageHint>
                             )}
@@ -1134,8 +949,8 @@ function CommentCard({ comment, isNested = false, skipPostLoad = false }) {
                             >
                                 <svg width="20" height="32" viewBox="0 0 20 32" fill="none">
                                     <path d="M 1 0 L 1 17 Q 1 24 8 24 L 20 24"
-                                          stroke={lineHovered ? "#818384" : "#343536"} strokeWidth="1.5" strokeLinecap="round" fill="none"
-                                          style={{ transition: "stroke 150ms" }} />
+                                        stroke={lineHovered ? "#818384" : "#343536"} strokeWidth="1.5" strokeLinecap="round" fill="none"
+                                        style={{ transition: "stroke 150ms" }} />
                                 </svg>
                             </button>
                             {/* ⊕ circle button */}
@@ -1148,8 +963,8 @@ function CommentCard({ comment, isNested = false, skipPostLoad = false }) {
                                 {repliesLoading
                                     ? <span className="text-[9px] leading-none">…</span>
                                     : <svg width="8" height="8" viewBox="0 0 8 8" fill="currentColor">
-                                        <rect x="3.25" y="0" width="1.5" height="8" rx="0.75"/>
-                                        <rect x="0" y="3.25" width="8" height="1.5" rx="0.75"/>
+                                        <rect x="3.25" y="0" width="1.5" height="8" rx="0.75" />
+                                        <rect x="0" y="3.25" width="8" height="1.5" rx="0.75" />
                                     </svg>
                                 }
                             </button>
@@ -1171,9 +986,9 @@ function CommentCard({ comment, isNested = false, skipPostLoad = false }) {
                                             <div key={reply.id} className="flex items-start">
                                                 {/* Short horizontal branch off the vertical line */}
                                                 <svg width="12" height="44" viewBox="0 0 12 44" fill="none"
-                                                     className="flex-shrink-0 self-start" style={{ marginTop: 19, marginLeft: -20, color: "#343536" }}>
+                                                    className="flex-shrink-0 self-start" style={{ marginTop: 19, marginLeft: -20, color: "#343536" }}>
                                                     <path d="M 1 0 Q 1 7 8 7 L 12 7"
-                                                          stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+                                                        stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" />
                                                 </svg>
                                                 <div className="flex-1 min-w-0">
                                                     <CommentCard comment={reply} isNested={true} />
@@ -1184,9 +999,9 @@ function CommentCard({ comment, isNested = false, skipPostLoad = false }) {
                                 ) : (
                                     <div className="flex items-center py-2">
                                         <svg width="12" height="14" viewBox="0 0 12 14" fill="none"
-                                             className="flex-shrink-0" style={{ marginLeft: -20, color: "#343536" }}>
+                                            className="flex-shrink-0" style={{ marginLeft: -20, color: "#343536" }}>
                                             <path d="M 1 0 Q 1 7 8 7 L 12 7"
-                                                  stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+                                                stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" />
                                         </svg>
                                         <p className="text-[11px] text-[#818384] italic">No archived replies found.</p>
                                     </div>
@@ -1272,8 +1087,8 @@ function EmptyState({ tab, hasFilters, query, onSwitchTab, onClearFilters }) {
                     </button>
                 )}
                 <a href={`https://www.reddit.com/search/?q=author%3A%22${query}%22&type=${tab}`}
-                   target="_blank" rel="noopener noreferrer"
-                   className="text-[#4fbdba] hover:underline">
+                    target="_blank" rel="noopener noreferrer"
+                    className="text-[#4fbdba] hover:underline">
                     Search Reddit directly →
                 </a>
             </div>
@@ -1300,7 +1115,7 @@ function ErrorState({ message, onRetry }) {
 function TabBtn({ label, count, countIsPlus, active, onClick }) {
     return (
         <button onClick={onClick}
-                className={`relative px-2.5 py-2 text-[13px] sm:px-4 sm:py-2.5 sm:text-sm font-medium transition-colors ${active ? "text-white" : "text-[#818384] hover:text-[#d7dadc]"}`}>
+            className={`relative px-2.5 py-2 text-[13px] sm:px-4 sm:py-2.5 sm:text-sm font-medium transition-colors ${active ? "text-white" : "text-[#818384] hover:text-[#d7dadc]"}`}>
             {label}
             {count > 0 && (
                 <span className={`ml-1.5 text-[11px] px-1.5 py-0.5 rounded-full ${active ? "bg-[#ff4500] text-white" : "bg-[#272729] text-[#818384]"}`}>
@@ -1318,14 +1133,14 @@ function Pagination({ page, hasPrev, hasNext, onPrev, onNext, loading }) {
     return (
         <div className="flex items-center justify-center gap-3 mt-6">
             <button onClick={onPrev} disabled={!hasPrev || loading} aria-label="Previous page"
-                    className="flex items-center justify-center w-10 h-10 rounded border border-[#343536] hover:border-[#818384] text-[#d7dadc] transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+                className="flex items-center justify-center w-10 h-10 rounded border border-[#343536] hover:border-[#818384] text-[#d7dadc] transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
                 <IconChevronLeft />
             </button>
             <span className="text-[12px] text-[#818384] min-w-[60px] text-center">
                 {loading ? <span className="flex justify-center"><IconSpinner /></span> : `Page ${page}`}
             </span>
             <button onClick={onNext} disabled={!hasNext || loading} aria-label="Next page"
-                    className="flex items-center justify-center w-10 h-10 rounded border border-[#343536] hover:border-[#818384] text-[#d7dadc] transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+                className="flex items-center justify-center w-10 h-10 rounded border border-[#343536] hover:border-[#818384] text-[#d7dadc] transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
                 <IconChevronRight />
             </button>
         </div>
@@ -1548,15 +1363,15 @@ function TotalActivityChart() {
 // ─── usePaginatedFetch ────────────────────────────────────────────────────────
 
 function SecondaryGlobalChart({
-                                  title,
-                                  subtitle,
-                                  ariaLabel,
-                                  leftLabel,
-                                  rightLabel,
-                                  leftKey,
-                                  rightKey,
-                                  numberFormatter,
-                              }) {
+    title,
+    subtitle,
+    ariaLabel,
+    leftLabel,
+    rightLabel,
+    leftKey,
+    rightKey,
+    numberFormatter,
+}) {
     const [leftSeries, setLeftSeries] = useState([]);
     const [rightSeries, setRightSeries] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -2081,9 +1896,9 @@ function KeywordsInput({ keywords, setKeywords, onEnter, className = "" }) {
     return (
         <div className={`relative ${className}`}>
             <svg aria-hidden="true" className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#818384] pointer-events-none"
-                 fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                      d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
+                    d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
             </svg>
             <input
                 aria-label="Filter keywords"
@@ -2138,10 +1953,10 @@ function DateRangeControl({ dateFrom, dateTo, setDateFrom, setDateTo }) {
                 <div className="absolute left-0 top-full mt-2 z-40 flex flex-col items-start gap-1 bg-[#1a1a1b] border border-[#343536] rounded p-3 shadow-lg">
                     <span className="text-[11px] text-[#818384]">From</span>
                     <input aria-label="Date from" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)}
-                           className="bg-[#0d0d0d] border border-[#343536] rounded-sm px-2 py-1 text-[16px] sm:text-[12px] text-[#d7dadc] focus:outline-none focus:border-[#ff4500] transition-colors [color-scheme:dark]" />
+                        className="bg-[#0d0d0d] border border-[#343536] rounded-sm px-2 py-1 text-[16px] sm:text-[12px] text-[#d7dadc] focus:outline-none focus:border-[#ff4500] transition-colors [color-scheme:dark]" />
                     <span className="text-[11px] text-[#818384] mt-1">To</span>
                     <input aria-label="Date to" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)}
-                           className="bg-[#0d0d0d] border border-[#343536] rounded-sm px-2 py-1 text-[16px] sm:text-[12px] text-[#d7dadc] focus:outline-none focus:border-[#ff4500] transition-colors [color-scheme:dark]" />
+                        className="bg-[#0d0d0d] border border-[#343536] rounded-sm px-2 py-1 text-[16px] sm:text-[12px] text-[#d7dadc] focus:outline-none focus:border-[#ff4500] transition-colors [color-scheme:dark]" />
                 </div>
             )}
         </div>
@@ -2179,6 +1994,7 @@ export default function App() {
     // hook, so it must not be clearable from the UI.
     const dinoForced = initialParams.dino;
     const [searchBlocked, setSearchBlocked] = useState(false);
+    const [threadTarget, setThreadTarget] = useState(null);
 
     const posts = usePaginatedFetch("posts");
     const comments = usePaginatedFetch("comments");
@@ -2250,6 +2066,19 @@ export default function App() {
     }, [initialUser, posts, comments, runDecoySearch, buildFilters]);
 
     const searchUser = useCallback(async (rawUser, { push = true, filtersOverride } = {}) => {
+        const link = parseRedditLink(rawUser);
+        if (link) {
+            posts.clear();
+            comments.clear();
+            setSearchBlocked(false);
+            setInitialLoading(false);
+            setThreadTarget(link);
+            setUsername(String(rawUser || "").trim());
+            setQuery("");
+            setSearched(true);
+            return;
+        }
+        setThreadTarget(null);
         const user = normalizeUsername(rawUser);
         if (!user) return;
         if (push) {
@@ -2511,14 +2340,14 @@ export default function App() {
                     </button>
                     <div className="flex-1 flex justify-end items-center gap-4">
                         <a href="/changelog.html" target="_blank" rel="noopener noreferrer"
-                           title="info"
-                           className="text-[11px] text-[#818384] hover:text-[#d7dadc] border border-[#343536] hover:border-[#818384] rounded px-2.5 py-1 transition-colors">
+                            title="info"
+                            className="text-[11px] text-[#818384] hover:text-[#d7dadc] border border-[#343536] hover:border-[#818384] rounded px-2.5 py-1 transition-colors">
                             info
                         </a>
                         <a href="https://github.com/shishir0x/Rosint0x" target="_blank" rel="noopener noreferrer"
-                           title="GitHub" className="text-[#818384] hover:text-white transition-colors">
+                            title="GitHub" className="text-[#818384] hover:text-white transition-colors">
                             <svg className="w-7 h-7" viewBox="0 0 24 24" fill="currentColor">
-                                <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/>
+                                <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
                             </svg>
                         </a>
                     </div>
@@ -2556,14 +2385,13 @@ export default function App() {
                         )}
                         <form onSubmit={handleSubmit} className="flex gap-2">
                             <div className="relative" style={{ flex: "1 1 0" }}>
-                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#cccccc] text-sm font-medium select-none">u/</span>
-                                <input aria-label="Reddit username" type="text" value={username} onChange={(e) => setUsername(e.target.value)}
-                                       placeholder="username"
-                                       className="w-full bg-[#1a1a1b] border border-[#343536] rounded pl-8 pr-3 py-2.5 text-base sm:text-sm text-white placeholder-[#818384] focus:outline-none focus:border-[#ff4500] transition-colors"
-                                       autoFocus />
+                                <input aria-label="Reddit username or post/comment link" type="text" value={username} onChange={(e) => setUsername(e.target.value)}
+                                    placeholder="username or reddit post/comment link"
+                                    className="w-full bg-[#1a1a1b] border border-[#343536] rounded px-3 py-2.5 text-base sm:text-sm text-white placeholder-[#818384] focus:outline-none focus:border-[#ff4500] transition-colors"
+                                    autoFocus />
                             </div>
                             <button type="submit" disabled={!username.trim() || initialLoading}
-                                    className="flex items-center gap-2 bg-[#ff4500] hover:bg-[#e03d00] disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium text-sm px-5 py-2.5 rounded transition-colors flex-shrink-0">
+                                className="flex items-center gap-2 bg-[#ff4500] hover:bg-[#e03d00] disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium text-sm px-5 py-2.5 rounded transition-colors flex-shrink-0">
                                 {initialLoading ? <IconSpinner /> : <IconSearch />}
                                 {initialLoading && "Searching…"}
                             </button>
@@ -2597,18 +2425,18 @@ export default function App() {
                                     <div className="flex flex-wrap items-center gap-2">
                                         <DateRangeControl dateFrom={dateFrom} dateTo={dateTo} setDateFrom={setDateFrom} setDateTo={setDateTo} />
                                         <div className="flex items-center gap-2 w-full sm:w-auto">
-                                        <span className="text-[11px] text-[#818384]">in</span>
-                                        <div className="relative">
-                                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#818384] text-sm font-medium select-none">r/</span>
-                                            <input
-                                                aria-label="Filter by subreddit"
-                                                type="text"
-                                                value={subreddit}
-                                                onChange={(e) => setSubreddit(e.target.value.replace(/^r\//, ""))}
-                                                placeholder="subreddit"
-                                                className="bg-[#1a1a1b] border border-[#343536] rounded pl-8 pr-3 py-1 text-[16px] sm:text-[12px] text-white placeholder-[#818384] focus:outline-none focus:border-[#ff4500] transition-colors"
-                                            />
-                                        </div>
+                                            <span className="text-[11px] text-[#818384]">in</span>
+                                            <div className="relative">
+                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#818384] text-sm font-medium select-none">r/</span>
+                                                <input
+                                                    aria-label="Filter by subreddit"
+                                                    type="text"
+                                                    value={subreddit}
+                                                    onChange={(e) => setSubreddit(e.target.value.replace(/^r\//, ""))}
+                                                    placeholder="subreddit"
+                                                    className="bg-[#1a1a1b] border border-[#343536] rounded pl-8 pr-3 py-1 text-[16px] sm:text-[12px] text-white placeholder-[#818384] focus:outline-none focus:border-[#ff4500] transition-colors"
+                                                />
+                                            </div>
                                         </div>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-3">
@@ -2666,7 +2494,20 @@ export default function App() {
                     </div>
                 )}
 
-                {searched && (searchBlocked || !arcticIsDown) && (
+                {searched && threadTarget && (
+                    <ThreadView
+                        target={threadTarget}
+                        arcticBase={ARCTIC}
+                        isBlockedUser={isBlockedUser}
+                        onBack={() => {
+                            setThreadTarget(null);
+                            setSearched(false);
+                            setUsername("");
+                        }}
+                    />
+                )}
+
+                {searched && !threadTarget && (searchBlocked || !arcticIsDown) && (
                     <div className="max-w-3xl mx-auto px-4 mt-4 pb-16">
                         {!initialLoading && (
                             <div className="flex items-center justify-between gap-2 mb-4">
@@ -2682,7 +2523,7 @@ export default function App() {
                                                     <span key={src}>
                                                         {i > 0 && <span className="text-[#818384]"> + </span>}
                                                         <a href={url} target="_blank" rel="noopener noreferrer"
-                                                           className="text-white hover:underline transition-colors">
+                                                            className="text-white hover:underline transition-colors">
                                                             {src}
                                                         </a>
                                                     </span>
@@ -2779,11 +2620,11 @@ export default function App() {
                                 </div>
                                 <div className="w-full sm:w-auto sm:ml-auto flex items-center gap-2">
                                     <button onClick={applyFilters} disabled={initialLoading}
-                                            className="ml-auto px-3 py-1 text-[12px] font-medium text-[#ff4500] hover:text-[#ff6a33] border border-[#343536] hover:border-[#ff4500] disabled:opacity-50 rounded-sm transition-colors">
+                                        className="ml-auto px-3 py-1 text-[12px] font-medium text-[#ff4500] hover:text-[#ff6a33] border border-[#343536] hover:border-[#ff4500] disabled:opacity-50 rounded-sm transition-colors">
                                         Apply
                                     </button>
                                     <button onClick={clearFilters} disabled={initialLoading}
-                                            className="px-3 py-1 text-[12px] font-medium text-[#818384] hover:text-[#d7dadc] border border-[#343536] hover:border-[#818384] disabled:opacity-50 rounded-sm transition-colors">
+                                        className="px-3 py-1 text-[12px] font-medium text-[#818384] hover:text-[#d7dadc] border border-[#343536] hover:border-[#818384] disabled:opacity-50 rounded-sm transition-colors">
                                         Clear
                                     </button>
                                 </div>
@@ -2800,25 +2641,25 @@ export default function App() {
                             <div className="flex flex-1">
                                 {TABS.map((tab) => (
                                     <TabBtn key={tab}
-                                            label={tab.charAt(0).toUpperCase() + tab.slice(1)}
-                                            count={tab === "posts" ? posts.items.length : comments.items.length}
-                                            countIsPlus={tab === "posts" ? posts.items.length >= LIMIT : comments.items.length >= LIMIT}
-                                            active={activeTab === tab}
-                                            onClick={() => setActiveTab(tab)} />
+                                        label={tab.charAt(0).toUpperCase() + tab.slice(1)}
+                                        count={tab === "posts" ? posts.items.length : comments.items.length}
+                                        countIsPlus={tab === "posts" ? posts.items.length >= LIMIT : comments.items.length >= LIMIT}
+                                        active={activeTab === tab}
+                                        onClick={() => setActiveTab(tab)} />
                                 ))}
                             </div>
                             <div className="flex items-center gap-2 pb-2">
                                 {!initialLoading && !active.loading && active.items.length > 0 && (
                                     <>
                                         <button onClick={() => active.goPrev(query)} disabled={active.page <= 1 || active.loading} aria-label="Previous page"
-                                                className="flex items-center justify-center w-7 h-7 rounded-sm border border-[#343536] hover:border-[#818384] text-[#d7dadc] transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+                                            className="flex items-center justify-center w-7 h-7 rounded-sm border border-[#343536] hover:border-[#818384] text-[#d7dadc] transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
                                             <IconChevronLeft />
                                         </button>
                                         <span className="text-[11px] text-[#818384]">
                                             {active.loading ? <IconSpinner /> : `Page ${active.page}`}
                                         </span>
                                         <button onClick={() => active.goNext(query)} disabled={active.items.length < LIMIT || active.loading} aria-label="Next page"
-                                                className="flex items-center justify-center w-7 h-7 rounded-sm border border-[#343536] hover:border-[#818384] text-[#d7dadc] transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+                                            className="flex items-center justify-center w-7 h-7 rounded-sm border border-[#343536] hover:border-[#818384] text-[#d7dadc] transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
                                             <IconChevronRight />
                                         </button>
                                     </>
@@ -2831,7 +2672,7 @@ export default function App() {
                                 <div className="flex items-center gap-2 flex-1 max-w-[300px]">
                                     <KeywordsInput keywords={keywords} setKeywords={setKeywords} onEnter={applyFilters} className="w-full" />
                                     <button onClick={applyFilters} disabled={initialLoading}
-                                            className="flex-shrink-0 px-2 py-1 text-[11px] text-[#818384] hover:text-[#d7dadc] border border-[#343536] hover:border-[#818384] disabled:opacity-50 rounded transition-colors">
+                                        className="flex-shrink-0 px-2 py-1 text-[11px] text-[#818384] hover:text-[#d7dadc] border border-[#343536] hover:border-[#818384] disabled:opacity-50 rounded transition-colors">
                                         Apply
                                     </button>
                                 </div>
@@ -2882,11 +2723,11 @@ export default function App() {
                             <>
                                 <div className="flex flex-col gap-2">
                                     {sortedItems.map((item) => (
-                                            <CardBoundary key={item.id}>
-                                                {activeTab === "posts"
-                                                    ? <PostCard post={item} />
-                                                    : <CommentCard comment={item} />}
-                                            </CardBoundary>
+                                        <CardBoundary key={item.id}>
+                                            {activeTab === "posts"
+                                                ? <PostCard post={item} />
+                                                : <CommentCard comment={item} />}
+                                        </CardBoundary>
                                     ))}
                                 </div>
                                 <Pagination
