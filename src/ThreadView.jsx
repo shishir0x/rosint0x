@@ -354,7 +354,7 @@ function CapturePostCard({ post }) {
                 </div>
             )}
             {images.length > 0 && (
-                <div className={`mt-2 ${images.length > 1 ? "grid grid-cols-2 gap-1.5" : ""}`}>
+                <div className={`mt-2 ${images.length > 1 ? "grid grid-cols-1 sm:grid-cols-2 gap-1.5" : ""}`}>
                     {images.map((src, i) => (
                         <a key={src} href={src} target="_blank" rel="noopener noreferrer">
                             <img
@@ -402,9 +402,23 @@ function CapturePostCard({ post }) {
     );
 }
 
-function CaptureCommentCard({ comment, postAuthor = "", compact = false, ancestorGuides = [], hasChildren = false }) {
+function useIsMobile() {
+    const [mobile, setMobile] = useState(() => (typeof window !== "undefined" ? window.innerWidth < 640 : false));
+    useEffect(() => {
+        if (typeof window === "undefined" || !window.matchMedia) return;
+        const mq = window.matchMedia("(max-width: 639px)");
+        const onChange = (e) => setMobile(e.matches);
+        mq.addEventListener("change", onChange);
+        return () => mq.removeEventListener("change", onChange);
+    }, []);
+    return mobile;
+}
+
+function CaptureCommentCard({ comment, postAuthor = "", compact = false, isMobile = false, ancestorGuides = [], hasChildren = false }) {
     const depth = compact ? 0 : (comment._depth || 0);
-    const indentStep = 36;
+    const avatarSize = isMobile ? 24 : 32;
+    const indentStep = isMobile ? 20 : 36;
+    const avatarCenter = 8 + avatarSize / 2; // px-2 (8px) + half avatar width
     const indent = depth * indentStep;
     const inlineImages = getCommentMedia(comment);
     const isOp = postAuthor && comment.author && comment.author !== "[deleted]" && comment.author === postAuthor;
@@ -414,8 +428,7 @@ function CaptureCommentCard({ comment, postAuthor = "", compact = false, ancesto
             {/* Continuous vertical guide lines for any ancestor with another sibling below */}
             {!compact && ancestorGuides.map((draw, d) => {
                 if (!draw || d >= depth - 1) return null;
-                // Avatar center at depth d is (d * 36 + 24)px; relative to this row (depth * 36):
-                const leftPx = (d - depth) * indentStep + 24;
+                const leftPx = (d - depth) * indentStep + avatarCenter;
                 return (
                     <div
                         key={d}
@@ -425,26 +438,26 @@ function CaptureCommentCard({ comment, postAuthor = "", compact = false, ancesto
                     />
                 );
             })}
-            {/* Parent-to-child connector curve aligned to exact avatar center (-12px for 36px step) */}
+            {/* Parent-to-child connector curve aligned to exact avatar center */}
             {depth > 0 && (
                 <>
                     <div
                         aria-hidden="true"
-                        style={{ left: -indentStep + 24 }}
-                        className="pointer-events-none absolute -top-1 w-[20px] h-[26px] border-l border-b border-[#2D3B40] rounded-bl-xl"
+                        style={{ left: -indentStep + avatarCenter, width: indentStep - avatarCenter + 8 }}
+                        className="pointer-events-none absolute -top-1 h-[22px] sm:h-[26px] border-l border-b border-[#2D3B40] rounded-bl-xl"
                     />
                     {ancestorGuides[depth - 1] && (
                         <div
                             aria-hidden="true"
-                            style={{ left: -indentStep + 24 }}
+                            style={{ left: -indentStep + avatarCenter }}
                             className="pointer-events-none absolute top-0 bottom-0 w-[1px] bg-[#2D3B40]"
                         />
                     )}
                 </>
             )}
-            <div className="flex gap-2.5 py-1.5 px-2">
-                <div className="flex flex-col items-center w-8 flex-shrink-0">
-                    <RedditAvatar author={comment.author} src={unescapeUrl(comment.profile_img || "")} size={32} />
+            <div className="flex gap-2 sm:gap-2.5 py-1.5 px-2">
+                <div style={{ width: avatarSize }} className="flex flex-col items-center flex-shrink-0">
+                    <RedditAvatar author={comment.author} src={unescapeUrl(comment.profile_img || "")} size={avatarSize} />
                     {hasChildren && (
                         <div className="flex-1 w-[1px] bg-[#2D3B40] mt-1" aria-hidden="true" />
                     )}
@@ -476,7 +489,7 @@ function CaptureCommentCard({ comment, postAuthor = "", compact = false, ancesto
                             ))}
                         </div>
                     )}
-                    <div className="flex flex-wrap items-center gap-4 mt-2 text-[12px] font-semibold text-[#8BA2AD]">
+                    <div className="flex flex-wrap items-center gap-3 sm:gap-4 mt-2 text-[11px] sm:text-[12px] font-semibold text-[#8BA2AD]">
                         <span className="inline-flex items-center gap-1">
                             <IconUp />
                             <span className="text-[#F2F4F5]">{comment.score ?? 0}</span>
@@ -502,6 +515,7 @@ function CaptureCommentCard({ comment, postAuthor = "", compact = false, ancesto
 }
 
 export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }) {
+    const isMobile = useIsMobile();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [post, setPost] = useState(null);
@@ -761,6 +775,7 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
                                         <CaptureCommentCard
                                             comment={c}
                                             postAuthor={post?.author || ""}
+                                            isMobile={isMobile}
                                             ancestorGuides={commentGuides[i]?.ancestorGuides || []}
                                             hasChildren={commentGuides[i]?.hasChildren || false}
                                         />
@@ -776,9 +791,10 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
             {selectedCount > 0 && (
                 <div className="mt-8">
                     <p className="text-[11px] text-[#818384] mb-2">Screenshot preview ({selectedCount} selected)</p>
+                    <div className="overflow-x-auto">
                     <div
                         ref={captureRef}
-                        className="bg-[#0B1416] border border-[#243238] rounded-xl p-4 flex flex-col gap-1"
+                        className="bg-[#0B1416] border border-[#243238] rounded-xl p-2.5 sm:p-4 flex flex-col gap-1"
                     >
                         {selectedPost && <CapturePostCard post={selectedPost} />}
                         {selectedComments.map((c, i) => (
@@ -787,10 +803,12 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
                                 comment={c}
                                 postAuthor={post?.author || ""}
                                 compact={!selectedPost}
+                                isMobile={isMobile}
                                 ancestorGuides={selectedGuides[i]?.ancestorGuides || []}
                                 hasChildren={selectedGuides[i]?.hasChildren || false}
                             />
                         ))}
+                    </div>
                     </div>
                 </div>
             )}
