@@ -1,18 +1,56 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { captureElementPng } from "./screenshot.js";
+import { fetchWithBackoff } from "./postLookup.js";
 
-function flattenTree(items, depth = 0, out = [], seen = new Set()) {
-    for (const item of items || []) {
+function sortSiblings(items, sortMode) {
+    const arr = [...(items || [])];
+    const dataOf = (item) => (item?.kind === "t1" ? item.data : item);
+    if (sortMode === "top") {
+        arr.sort((a, b) => {
+            const da = dataOf(a);
+            const db = dataOf(b);
+            return ((db?.score ?? 0) - (da?.score ?? 0)) || ((db?.created_utc ?? 0) - (da?.created_utc ?? 0));
+        });
+    } else if (sortMode === "new") {
+        arr.sort((a, b) => (dataOf(b)?.created_utc ?? 0) - (dataOf(a)?.created_utc ?? 0));
+    } else if (sortMode === "old") {
+        arr.sort((a, b) => (dataOf(a)?.created_utc ?? 0) - (dataOf(b)?.created_utc ?? 0));
+    }
+    return arr;
+}
+
+function flattenTree(items, sortMode = "top", depth = 0, out = [], seen = new Set()) {
+    for (const item of sortSiblings(items, sortMode)) {
         const data = item?.kind === "t1" ? item.data : item;
-        if (!data?.id || seen.has(data.id)) continue;
-        seen.add(data.id);
-        out.push({ ...data, _depth: Math.min(depth, 6) });
+        if (!data?.id) continue;
+        if (!seen.has(data.id)) {
+            seen.add(data.id);
+            out.push({ ...data, _depth: Math.min(depth, 6) });
+        }
         const children = data?.replies?.data?.children;
         if (Array.isArray(children) && children.length > 0) {
-            flattenTree(children, depth + 1, out, seen);
+            flattenTree(children, sortMode, depth + 1, out, seen);
         }
     }
     return out;
+}
+
+async function pruneBlockedTree(items, isBlockedUser) {
+    const kept = [];
+    for (const item of items || []) {
+        const data = item?.kind === "t1" ? item.data : item;
+        if (!data?.id) continue;
+        if (data.author && data.author !== "[deleted]" && await isBlockedUser(data.author)) continue;
+        const children = data?.replies?.data?.children;
+        if (Array.isArray(children) && children.length > 0) {
+            const prunedChildren = await pruneBlockedTree(children, isBlockedUser);
+            const nextData = { ...data, replies: { ...data.replies, data: { ...data.replies.data, children: prunedChildren } } };
+            kept.push(item?.kind === "t1" ? { ...item, data: nextData } : nextData);
+        } else {
+            kept.push(item);
+        }
+    }
+    return kept;
 }
 
 function fmtUtc(utc) {
@@ -48,8 +86,23 @@ function avatarColor(name = "") {
     return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
 
-function RedditAvatar({ author, size = 32 }) {
+function RedditAvatar({ author, src = "", size = 32 }) {
+    const [imgFailed, setImgFailed] = useState(false);
     const bg = avatarColor(author || "deleted");
+    if (src && !imgFailed) {
+        return (
+            <img
+                src={src}
+                alt=""
+                width={size}
+                height={size}
+                style={{ width: size, height: size }}
+                onError={() => setImgFailed(true)}
+                className="rounded-full flex-shrink-0 object-cover bg-[#1A282D] select-none"
+                loading="lazy"
+            />
+        );
+    }
     return (
         <div
             style={{ width: size, height: size, backgroundColor: bg }}
@@ -103,6 +156,7 @@ const IconShare = () => (
 );
 
 const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp)(\?.*)?$/i;
+const VIDEO_EXT_RE = /\.(mp4|webm|mov)(\?.*)?$/i;
 const URL_OR_MD_SOURCE = String.raw`!\[gif\]\(giphy\|([a-zA-Z0-9_-]+)\)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+)`;
 
 function unescapeUrl(url) {
@@ -130,9 +184,19 @@ function getPostMedia(post) {
         }
     }
 
+    const crosspost = post.crosspost_parent_list?.[0];
     const videoUrl = post.media?.reddit_video?.fallback_url
         || post.secure_media?.reddit_video?.fallback_url
+        || post.preview?.reddit_video_preview?.fallback_url
+        || crosspost?.media?.reddit_video?.fallback_url
+        || crosspost?.secure_media?.reddit_video?.fallback_url
+        || crosspost?.preview?.reddit_video_preview?.fallback_url
+        || (VIDEO_EXT_RE.test(post.url || "") ? post.url : "")
         || "";
+
+    const posterUrl = post.preview?.images?.[0]?.source?.url
+        || crosspost?.preview?.images?.[0]?.source?.url
+        || (/^https?:\/\//i.test(post.thumbnail || "") ? post.thumbnail : "");
 
     if (images.length === 0 && !videoUrl) {
         if (IMAGE_EXT_RE.test(post.url || "")) pushImg(post.url);
@@ -144,7 +208,7 @@ function getPostMedia(post) {
         ? post.url
         : "";
 
-    return { images, videoUrl: unescapeUrl(videoUrl), externalLink };
+    return { images, videoUrl: unescapeUrl(videoUrl), posterUrl: unescapeUrl(posterUrl), externalLink };
 }
 
 function getCommentMedia(comment) {
@@ -167,6 +231,38 @@ function getCommentMedia(comment) {
     return images;
 }
 
+const REDDIT_INLINE_VIDEO_RE = /^https?:\/\/(?:www\.|old\.|new\.)?reddit\.com\/link\/[a-z0-9]+\/video\/([a-z0-9]+)\/player\/?(?:\?.*)?$/i;
+
+function RedditInlineVideo({ videoId, fallbackUrl }) {
+    const [attempt, setAttempt] = useState(0);
+    const sources = [
+        `https://v.redd.it/${videoId}/CMAF_720.mp4`,
+        `https://v.redd.it/${videoId}/CMAF_480.mp4`,
+        `https://v.redd.it/${videoId}/CMAF_360.mp4`,
+        `https://v.redd.it/${videoId}/CMAF_270.mp4`,
+        `https://v.redd.it/${videoId}/DASH_720.mp4`,
+        `https://v.redd.it/${videoId}/DASH_480.mp4`,
+        `https://v.redd.it/${videoId}/DASH_360.mp4`,
+    ];
+    if (attempt >= sources.length) {
+        return (
+            <a href={fallbackUrl} target="_blank" rel="noopener noreferrer"
+               className="inline-block my-1.5 text-[13px] text-[#64B5F6] hover:underline break-all">
+                {fallbackUrl}
+            </a>
+        );
+    }
+    return (
+        <video
+            controls
+            preload="metadata"
+            src={sources[attempt]}
+            onError={() => setAttempt((a) => a + 1)}
+            className="block max-w-full max-h-[360px] rounded-xl my-1.5 border border-[#243238] bg-black"
+        />
+    );
+}
+
 function RichText({ text }) {
     if (!text) return null;
     const nodes = [];
@@ -176,6 +272,7 @@ function RichText({ text }) {
     while ((match = regex.exec(text)) !== null) {
         if (match.index > lastIdx) nodes.push(text.slice(lastIdx, match.index));
         const [full, giphyId, mdLabel, mdUrl, bareUrl] = match;
+        const inlineVideoMatch = bareUrl ? bareUrl.match(REDDIT_INLINE_VIDEO_RE) : null;
         if (giphyId) {
             const gifUrl = `https://i.giphy.com/media/${giphyId}/giphy.gif`;
             nodes.push(
@@ -187,6 +284,10 @@ function RichText({ text }) {
                     className="block max-w-[260px] max-h-[260px] rounded my-1.5 border border-[#343536]"
                     onError={(e) => { e.target.style.display = "none"; }}
                 />
+            );
+        } else if (inlineVideoMatch) {
+            nodes.push(
+                <RedditInlineVideo key={match.index} videoId={inlineVideoMatch[1]} fallbackUrl={bareUrl} />
             );
         } else if (mdUrl) {
             nodes.push(
@@ -212,7 +313,7 @@ function RichText({ text }) {
 }
 
 function CapturePostCard({ post }) {
-    const { images, videoUrl, externalLink } = getPostMedia(post);
+    const { images, videoUrl, posterUrl, externalLink } = getPostMedia(post);
     const redditUrl = typeof post.permalink === "string" && post.permalink.startsWith("/")
         ? `https://www.reddit.com${post.permalink}`
         : `https://www.reddit.com/comments/${post.id}/`;
@@ -246,6 +347,7 @@ function CapturePostCard({ post }) {
                     <video
                         controls
                         preload="metadata"
+                        poster={posterUrl || undefined}
                         src={videoUrl}
                         className="max-w-full max-h-[420px] rounded-xl border border-[#243238] bg-black"
                     />
@@ -300,24 +402,52 @@ function CapturePostCard({ post }) {
     );
 }
 
-function CaptureCommentCard({ comment, postAuthor = "", compact = false }) {
+function CaptureCommentCard({ comment, postAuthor = "", compact = false, ancestorGuides = [], hasChildren = false }) {
     const depth = compact ? 0 : (comment._depth || 0);
-    const indent = depth * 36;
+    const indentStep = 36;
+    const indent = depth * indentStep;
     const inlineImages = getCommentMedia(comment);
     const isOp = postAuthor && comment.author && comment.author !== "[deleted]" && comment.author === postAuthor;
 
     return (
         <div style={{ marginLeft: indent }} className="relative bg-[#0B1416] text-[#F2F4F5] font-sans">
+            {/* Continuous vertical guide lines for any ancestor with another sibling below */}
+            {!compact && ancestorGuides.map((draw, d) => {
+                if (!draw || d >= depth - 1) return null;
+                // Avatar center at depth d is (d * 36 + 24)px; relative to this row (depth * 36):
+                const leftPx = (d - depth) * indentStep + 24;
+                return (
+                    <div
+                        key={d}
+                        aria-hidden="true"
+                        style={{ left: leftPx }}
+                        className="pointer-events-none absolute top-0 bottom-0 w-[1px] bg-[#2D3B40]"
+                    />
+                );
+            })}
+            {/* Parent-to-child connector curve aligned to exact avatar center (-12px for 36px step) */}
             {depth > 0 && (
-                <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -left-[20px] -top-2 w-[20px] h-[28px] border-l border-b border-[#2D3B40] rounded-bl-xl"
-                />
+                <>
+                    <div
+                        aria-hidden="true"
+                        style={{ left: -indentStep + 24 }}
+                        className="pointer-events-none absolute -top-1 w-[20px] h-[26px] border-l border-b border-[#2D3B40] rounded-bl-xl"
+                    />
+                    {ancestorGuides[depth - 1] && (
+                        <div
+                            aria-hidden="true"
+                            style={{ left: -indentStep + 24 }}
+                            className="pointer-events-none absolute top-0 bottom-0 w-[1px] bg-[#2D3B40]"
+                        />
+                    )}
+                </>
             )}
             <div className="flex gap-2.5 py-1.5 px-2">
-                <div className="flex flex-col items-center">
-                    <RedditAvatar author={comment.author} size={32} />
-                    <div className="flex-1 w-[1px] bg-[#2D3B40] mt-1.5 min-h-[8px]" aria-hidden="true" />
+                <div className="flex flex-col items-center w-8 flex-shrink-0">
+                    <RedditAvatar author={comment.author} src={unescapeUrl(comment.profile_img || "")} size={32} />
+                    {hasChildren && (
+                        <div className="flex-1 w-[1px] bg-[#2D3B40] mt-1" aria-hidden="true" />
+                    )}
                 </div>
                 <div className="flex-1 min-w-0 pb-1">
                     <div className="flex flex-wrap items-center gap-1.5 text-[12px] leading-tight mt-1 mb-1">
@@ -375,7 +505,8 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [post, setPost] = useState(null);
-    const [comments, setComments] = useState([]);
+    const [rawTree, setRawTree] = useState([]);
+    const [targetComment, setTargetComment] = useState(null);
     const [selected, setSelected] = useState(() => new Set());
     const [capturing, setCapturing] = useState(false);
     const [notice, setNotice] = useState("");
@@ -391,16 +522,15 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
             setLoading(true);
             setError("");
             setPost(null);
-            setComments([]);
+            setRawTree([]);
+            setTargetComment(null);
             setSelected(new Set());
             setNotice("");
 
             try {
-                const postRes = await fetch(`${arcticBase}/api/posts/ids?ids=${encodeURIComponent(target.postId)}`, {
-                    headers: { Accept: "application/json" },
-                    signal,
-                });
-                const postJson = postRes.ok ? await postRes.json() : null;
+                const reqInit = { headers: { Accept: "application/json" }, signal };
+                const postRes = await fetchWithBackoff(`${arcticBase}/api/posts/ids?ids=${encodeURIComponent(target.postId)}`, { init: reqInit });
+                const postJson = postRes ? await postRes.json() : null;
                 let fetchedPost = postJson?.data?.[0] || null;
                 if (fetchedPost?.author && await isBlockedUser(fetchedPost.author)) {
                     fetchedPost = null;
@@ -408,7 +538,7 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
 
                 const treeParams = new URLSearchParams({
                     link_id: `t3_${target.postId}`,
-                    limit: "50",
+                    limit: "100",
                 });
                 if (target.kind === "comment" && target.commentId) {
                     treeParams.set("parent_id", `t1_${target.commentId}`);
@@ -416,48 +546,35 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
 
                 const [commentRes, treeRes] = await Promise.all([
                     target.kind === "comment" && target.commentId
-                        ? fetch(`${arcticBase}/api/comments/ids?ids=t1_${encodeURIComponent(target.commentId)}`, {
-                            headers: { Accept: "application/json" },
-                            signal,
-                        }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+                        ? fetchWithBackoff(`${arcticBase}/api/comments/ids?ids=t1_${encodeURIComponent(target.commentId)}`, { init: reqInit })
+                            .then((r) => (r ? r.json() : null)).catch(() => null)
                         : Promise.resolve(null),
-                    fetch(`${arcticBase}/api/comments/tree?${treeParams.toString()}`, {
-                        headers: { Accept: "application/json" },
-                        signal,
-                    }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+                    fetchWithBackoff(`${arcticBase}/api/comments/tree?${treeParams.toString()}`, { init: reqInit })
+                        .then((r) => (r ? r.json() : null)).catch(() => null),
                 ]);
 
-                const combined = [];
-                if (commentRes?.data?.[0]) combined.push(commentRes.data[0]);
-                const flatTree = flattenTree(treeRes?.data || []);
-                const seen = new Set(combined.map((c) => c.id));
-                for (const c of flatTree) {
-                    if (!seen.has(c.id)) {
-                        seen.add(c.id);
-                        combined.push(c);
-                    }
+                let fetchedTargetComment = commentRes?.data?.[0] || null;
+                if (fetchedTargetComment?.author && fetchedTargetComment.author !== "[deleted]" && await isBlockedUser(fetchedTargetComment.author)) {
+                    fetchedTargetComment = null;
                 }
-
-                // Filter out any comment authored by a blocked user.
-                const visibleComments = [];
-                for (const c of combined) {
-                    if (c.author && c.author !== "[deleted]" && await isBlockedUser(c.author)) continue;
-                    visibleComments.push(c);
-                }
+                const prunedTree = await pruneBlockedTree(treeRes?.data || [], isBlockedUser);
+                const flatCheck = flattenTree(prunedTree, "top");
 
                 if (cancelled) return;
                 setPost(fetchedPost);
-                setComments(visibleComments);
+                setTargetComment(fetchedTargetComment);
+                setRawTree(prunedTree);
 
+                const hasTarget = fetchedTargetComment && fetchedTargetComment.id === target.commentId;
                 const initialSelection = new Set();
-                if (target.kind === "comment" && target.commentId && visibleComments.some((c) => c.id === target.commentId)) {
+                if (target.kind === "comment" && target.commentId && (hasTarget || flatCheck.some((c) => c.id === target.commentId))) {
                     initialSelection.add(`c:${target.commentId}`);
                 } else if (fetchedPost) {
                     initialSelection.add(`p:${fetchedPost.id}`);
                 }
                 setSelected(initialSelection);
 
-                if (!fetchedPost && visibleComments.length === 0) {
+                if (!fetchedPost && !fetchedTargetComment && flatCheck.length === 0) {
                     setError("Nothing found in the archive for that Reddit link (it may be missing or restricted).");
                 }
             } catch (err) {
@@ -511,9 +628,46 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
         }
     }
 
+    const comments = useMemo(() => {
+        const seen = new Set();
+        const out = [];
+        if (targetComment?.id) {
+            seen.add(targetComment.id);
+            out.push({ ...targetComment, _depth: 0 });
+        }
+        return flattenTree(rawTree, "top", 0, out, seen);
+    }, [rawTree, targetComment]);
+
     const selectedPost = post && selected.has(`p:${post.id}`) ? post : null;
     const selectedComments = comments.filter((c) => selected.has(`c:${c.id}`));
     const selectedCount = (selectedPost ? 1 : 0) + selectedComments.length;
+
+    const computeGuides = (list) => {
+        const meta = [];
+        for (let i = 0; i < list.length; i++) {
+            const d = list[i]._depth || 0;
+            const hasChildren = i + 1 < list.length && (list[i + 1]._depth || 0) > d;
+            const ancestorGuides = [];
+            for (let a = 0; a < d; a++) {
+                let hasLaterSibling = false;
+                for (let j = i + 1; j < list.length; j++) {
+                    const jd = list[j]._depth || 0;
+                    if (jd < a) break;
+                    if (jd === a + 1) {
+                        hasLaterSibling = true;
+                        break;
+                    }
+                    if (jd === a) break;
+                }
+                ancestorGuides.push(hasLaterSibling);
+            }
+            meta.push({ ancestorGuides, hasChildren });
+        }
+        return meta;
+    };
+
+    const commentGuides = useMemo(() => computeGuides(comments), [comments]);
+    const selectedGuides = useMemo(() => computeGuides(selectedComments), [selectedComments]);
 
     return (
         <div className="max-w-3xl mx-auto px-4 mt-4 pb-16">
@@ -594,7 +748,7 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
                             <p className="text-[11px] text-[#818384] mb-1.5">
                                 {comments.length} archived {comments.length === 1 ? "reply" : "replies"}
                             </p>
-                            {comments.map((c) => (
+                            {comments.map((c, i) => (
                                 <div key={c.id} className="flex items-start gap-2">
                                     <input
                                         type="checkbox"
@@ -604,7 +758,12 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
                                         className="mt-3 accent-[#ff4500] cursor-pointer"
                                     />
                                     <div className="flex-1 min-w-0">
-                                        <CaptureCommentCard comment={c} postAuthor={post?.author || ""} />
+                                        <CaptureCommentCard
+                                            comment={c}
+                                            postAuthor={post?.author || ""}
+                                            ancestorGuides={commentGuides[i]?.ancestorGuides || []}
+                                            hasChildren={commentGuides[i]?.hasChildren || false}
+                                        />
                                     </div>
                                 </div>
                             ))}
@@ -622,8 +781,15 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
                         className="bg-[#0B1416] border border-[#243238] rounded-xl p-4 flex flex-col gap-1"
                     >
                         {selectedPost && <CapturePostCard post={selectedPost} />}
-                        {selectedComments.map((c) => (
-                            <CaptureCommentCard key={c.id} comment={c} postAuthor={post?.author || ""} compact={!selectedPost} />
+                        {selectedComments.map((c, i) => (
+                            <CaptureCommentCard
+                                key={c.id}
+                                comment={c}
+                                postAuthor={post?.author || ""}
+                                compact={!selectedPost}
+                                ancestorGuides={selectedGuides[i]?.ancestorGuides || []}
+                                hasChildren={selectedGuides[i]?.hasChildren || false}
+                            />
                         ))}
                     </div>
                 </div>

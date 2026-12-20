@@ -27,6 +27,12 @@ export function parseRedditLink(input) {
 
     if (!/(^|\.)reddit\.com$/.test(host)) return null;
 
+    // Mobile share links: /r/<sub>/s/<code> (redirect-only; ID isn't in the URL)
+    const shareIdx = parts.findIndex((p) => p.toLowerCase() === "s");
+    if (shareIdx >= 2 && parts[shareIdx - 2].toLowerCase() === "r" && parts[shareIdx + 1]) {
+        return { kind: "share", subreddit: parts[shareIdx - 1], code: parts[shareIdx + 1] };
+    }
+
     // /r/<sub>/comments/<postId>/<slug>/<commentId>
     // /r/<sub>/comments/<postId>/comment/<commentId>
     // /comments/<postId>/_/<commentId>

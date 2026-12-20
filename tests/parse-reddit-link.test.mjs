@@ -28,6 +28,13 @@ test("parses Reddit comment URLs", () => {
     );
 });
 
+test("detects Reddit mobile share links separately", () => {
+    assert.deepEqual(
+        parseRedditLink("https://www.reddit.com/r/blinkit/s/xamnx2oU9z"),
+        { kind: "share", subreddit: "blinkit", code: "xamnx2oU9z" }
+    );
+});
+
 test("returns null for usernames and user profile URLs", () => {
     assert.equal(parseRedditLink("spez"), null);
     assert.equal(parseRedditLink("u/spez"), null);

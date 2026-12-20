@@ -1658,9 +1658,10 @@ function usePaginatedFetch(type) {
     const goPrev = useCallback(async (username) => {
         if (pageStack.length <= 1) return;
         const newStack = pageStack.slice(0, -1);
+        // The page being returned to starts where the one before it ends.
         const prevEntry = newStack[newStack.length - 2];
         let moved = false;
-        const shown = await _fetch(username, prevEntry ? { after: prevEntry.firstUtc } : {}, storedFilters, (data) => {
+        const shown = await _fetch(username, prevEntry ? { before: prevEntry.lastUtc } : {}, storedFilters, (data) => {
             const stack = [...newStack];
             if (data.length > 0) stack[stack.length - 1] = pageBounds(data);
             setPageStack(stack);
@@ -2009,8 +2010,8 @@ export default function App() {
 
     useEffect(() => {
         document.title = searched && query
-            ? `u/${query} – Rosint`
-            : "Rosint - View Deleted Reddit Posts, Comments & Private Profiles";
+            ? `u/${query} – rosint0x`
+            : "rosint0x";
     }, [searched, query]);
 
     useEffect(() => {
@@ -2068,6 +2069,36 @@ export default function App() {
 
     const searchUser = useCallback(async (rawUser, { push = true, filtersOverride } = {}) => {
         const link = parseRedditLink(rawUser);
+        if (link?.kind === "share") {
+            posts.clear();
+            comments.clear();
+            setSearchBlocked(false);
+            setInputError("");
+            setInitialLoading(true);
+            try {
+                const shareUrl = /^https?:\/\//i.test(String(rawUser).trim())
+                    ? String(rawUser).trim()
+                    : `https://${String(rawUser).trim()}`;
+                const res = await fetch(`/api/resolve-link?url=${encodeURIComponent(shareUrl)}`);
+                const json = res.ok ? await res.json() : null;
+                const resolved = json?.url ? parseRedditLink(json.url) : null;
+                if (resolved && resolved.kind !== "share") {
+                    setThreadTarget(resolved);
+                    setUsername(json.url);
+                    setQuery("");
+                    setSearched(true);
+                } else {
+                    setThreadTarget(null);
+                    setInputError("Could not resolve that Reddit share link. Open it in your browser and paste the /comments/… URL.");
+                }
+            } catch {
+                setThreadTarget(null);
+                setInputError("Could not resolve that Reddit share link. Open it in your browser and paste the /comments/… URL.");
+            } finally {
+                setInitialLoading(false);
+            }
+            return;
+        }
         if (link) {
             posts.clear();
             comments.clear();
@@ -2346,11 +2377,6 @@ export default function App() {
                         <AnimeFace />
                     </button>
                     <div className="flex-1 flex justify-end items-center gap-4">
-                        <a href="/changelog.html" target="_blank" rel="noopener noreferrer"
-                            title="info"
-                            className="text-[11px] text-[#818384] hover:text-[#d7dadc] border border-[#343536] hover:border-[#818384] rounded px-2.5 py-1 transition-colors">
-                            info
-                        </a>
                         <a href="https://github.com/shishir0x/Rosint0x" target="_blank" rel="noopener noreferrer"
                             title="GitHub" className="text-[#818384] hover:text-white transition-colors">
                             <svg className="w-7 h-7" viewBox="0 0 24 24" fill="currentColor">
