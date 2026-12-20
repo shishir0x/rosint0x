@@ -1995,6 +1995,7 @@ export default function App() {
     const dinoForced = initialParams.dino;
     const [searchBlocked, setSearchBlocked] = useState(false);
     const [threadTarget, setThreadTarget] = useState(null);
+    const [inputError, setInputError] = useState("");
 
     const posts = usePaginatedFetch("posts");
     const comments = usePaginatedFetch("comments");
@@ -2070,6 +2071,7 @@ export default function App() {
         if (link) {
             posts.clear();
             comments.clear();
+            setInputError("");
             setSearchBlocked(false);
             setInitialLoading(false);
             setThreadTarget(link);
@@ -2081,6 +2083,11 @@ export default function App() {
         setThreadTarget(null);
         const user = normalizeUsername(rawUser);
         if (!user) return;
+        if (user.length < 2 || user.length > 30) {
+            setInputError("Enter a Reddit username (2–30 characters) or paste a post/comment link.");
+            return;
+        }
+        setInputError("");
         if (push) {
             const nextUrl = buildSearchUrl(window.location.href, {
                 user,
@@ -2385,7 +2392,7 @@ export default function App() {
                         )}
                         <form onSubmit={handleSubmit} className="flex gap-2">
                             <div className="relative" style={{ flex: "1 1 0" }}>
-                                <input aria-label="Reddit username or post/comment link" type="text" value={username} onChange={(e) => setUsername(e.target.value)}
+                                <input aria-label="Reddit username or post/comment link" type="text" value={username} onChange={(e) => { setUsername(e.target.value); if (inputError) setInputError(""); }}
                                     placeholder="username or reddit post/comment link"
                                     className="w-full bg-[#1a1a1b] border border-[#343536] rounded px-3 py-2.5 text-base sm:text-sm text-white placeholder-[#818384] focus:outline-none focus:border-[#ff4500] transition-colors"
                                     autoFocus />
@@ -2396,6 +2403,11 @@ export default function App() {
                                 {initialLoading && "Searching…"}
                             </button>
                         </form>
+                        {inputError && (
+                            <p role="alert" className="text-[12px] text-[#ff6a33] mt-2">
+                                {inputError}
+                            </p>
+                        )}
                     </div>
 
                     {!searched && (

@@ -26,6 +26,82 @@ function fmtUtc(utc) {
     });
 }
 
+function timeAgo(utc) {
+    if (!utc) return "";
+    const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(utc));
+    if (diff < 60) return `${diff}s ago`;
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    if (diff < 2592000) return `${Math.floor(diff / 86400)}d ago`;
+    if (diff < 31536000) return `${Math.floor(diff / 2592000)}mo ago`;
+    return `${Math.floor(diff / 31536000)}y ago`;
+}
+
+const AVATAR_COLORS = [
+    "#D93900", "#0079D3", "#46D160", "#FFB000", "#7193FF",
+    "#FF4500", "#94E044", "#FF66AC", "#0DD3BB", "#B89900",
+];
+
+function avatarColor(name = "") {
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
+    return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+}
+
+function RedditAvatar({ author, size = 32 }) {
+    const bg = avatarColor(author || "deleted");
+    return (
+        <div
+            style={{ width: size, height: size, backgroundColor: bg }}
+            className="rounded-full flex items-center justify-center flex-shrink-0 overflow-hidden select-none"
+            aria-hidden="true"
+        >
+            <svg viewBox="0 0 24 24" style={{ width: size * 0.68, height: size * 0.68 }} fill="rgba(255,255,255,0.9)">
+                <circle cx="12" cy="13.2" r="6.2" />
+                <circle cx="5.2" cy="12.5" r="1.9" />
+                <circle cx="18.8" cy="12.5" r="1.9" />
+                <path d="M12 7.2l1.6-3.4 3.1.7" fill="none" stroke="rgba(255,255,255,0.9)" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                <circle cx="17.2" cy="4.7" r="1.5" />
+                <circle cx="9.8" cy="12.8" r="1.05" fill={bg} />
+                <circle cx="14.2" cy="12.8" r="1.05" fill={bg} />
+                <path d="M9.6 15.6c.7.7 1.5 1 2.4 1s1.7-.3 2.4-1" fill="none" stroke={bg} strokeWidth="1.2" strokeLinecap="round" />
+            </svg>
+        </div>
+    );
+}
+
+const IconUp = () => (
+    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 4l-7 8h4v8h6v-8h4z" />
+    </svg>
+);
+
+const IconDown = () => (
+    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 20l7-8h-4V4H9v8H5z" />
+    </svg>
+);
+
+const IconReply = () => (
+    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+    </svg>
+);
+
+const IconAward = () => (
+    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="8.5" r="5" />
+        <path d="M9.5 13l-1 8 3.5-2 3.5 2-1-8" />
+    </svg>
+);
+
+const IconShare = () => (
+    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M14 5l7 7-7 7" />
+        <path d="M21 12H9a6 6 0 0 0-6 6v1" />
+    </svg>
+);
+
 const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp)(\?.*)?$/i;
 const URL_OR_MD_SOURCE = String.raw`!\[gif\]\(giphy\|([a-zA-Z0-9_-]+)\)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+)`;
 
@@ -137,28 +213,33 @@ function RichText({ text }) {
 
 function CapturePostCard({ post }) {
     const { images, videoUrl, externalLink } = getPostMedia(post);
+    const redditUrl = typeof post.permalink === "string" && post.permalink.startsWith("/")
+        ? `https://www.reddit.com${post.permalink}`
+        : `https://www.reddit.com/comments/${post.id}/`;
     return (
-        <div className="bg-[#1a1a1b] border border-[#343536] rounded p-3">
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#818384] mb-1.5">
-                {post.subreddit && (
-                    <span className="font-semibold text-[#d7dadc]">r/{post.subreddit}</span>
-                )}
-                <span>·</span>
-                <span>u/{post.author || "[deleted]"}</span>
-                <span>·</span>
-                <span>{fmtUtc(post.created_utc)}</span>
-                <span>·</span>
-                <span className="text-[#ff4500] font-medium">{post.score ?? 0} pts</span>
+        <div className="bg-[#0B1416] text-[#F2F4F5] rounded-xl p-4 font-sans">
+            <div className="flex items-center gap-2 mb-2">
+                <RedditAvatar author={post.subreddit || post.author} size={28} />
+                <div className="flex flex-wrap items-center gap-1.5 text-[12px] leading-tight">
+                    {post.subreddit && (
+                        <span className="font-bold text-[#F2F4F5]">r/{post.subreddit}</span>
+                    )}
+                    <span className="text-[#8BA2AD]">•</span>
+                    <span className="text-[#8BA2AD]" title={fmtUtc(post.created_utc)}>{timeAgo(post.created_utc)}</span>
+                    <div className="w-full text-[11px] text-[#8BA2AD]">
+                        u/{post.author || "[deleted]"}
+                    </div>
+                </div>
             </div>
             {post.title && (
-                <h2 className="text-[15px] font-semibold text-[#f2f3f5] leading-snug mb-1.5">
+                <h2 className="text-[18px] font-semibold text-[#F2F4F5] leading-snug mb-2">
                     {post.title}
                 </h2>
             )}
             {post.selftext && (
-                <p className="text-[13px] text-[#d7dadc] whitespace-pre-wrap break-words leading-relaxed">
+                <div className="text-[14px] text-[#DBE4E9] whitespace-pre-wrap break-words leading-relaxed mb-2">
                     <RichText text={post.selftext} />
-                </p>
+                </div>
             )}
             {videoUrl && (
                 <div className="mt-2">
@@ -166,7 +247,7 @@ function CapturePostCard({ post }) {
                         controls
                         preload="metadata"
                         src={videoUrl}
-                        className="max-w-full max-h-[420px] rounded border border-[#343536] bg-black"
+                        className="max-w-full max-h-[420px] rounded-xl border border-[#243238] bg-black"
                     />
                 </div>
             )}
@@ -178,7 +259,7 @@ function CapturePostCard({ post }) {
                                 src={src}
                                 alt={`Post media ${i + 1}`}
                                 loading="lazy"
-                                className="max-w-full max-h-[420px] rounded border border-[#343536] object-contain"
+                                className="max-w-full max-h-[460px] rounded-xl border border-[#243238] object-contain"
                                 onError={(e) => { e.target.style.display = "none"; }}
                             />
                         </a>
@@ -190,54 +271,102 @@ function CapturePostCard({ post }) {
                     href={externalLink}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-block mt-2 text-[12px] text-[#ff6a33] hover:underline break-all"
+                    className="inline-block mt-2 text-[13px] text-[#64B5F6] hover:underline break-all"
                 >
                     {externalLink}
                 </a>
             )}
+            <div className="flex flex-wrap items-center gap-2 mt-3 text-[12px] font-semibold text-[#F2F4F5]">
+                <div className="inline-flex items-center gap-1.5 bg-[#1A282D] rounded-full px-2.5 py-1.5">
+                    <IconUp />
+                    <span>{post.score ?? 0}</span>
+                    <IconDown />
+                </div>
+                <div className="inline-flex items-center gap-1.5 bg-[#1A282D] rounded-full px-3 py-1.5">
+                    <IconReply />
+                    <span>{post.num_comments ?? 0}</span>
+                </div>
+                <a
+                    href={redditUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 bg-[#1A282D] hover:bg-[#223238] rounded-full px-3 py-1.5 transition-colors"
+                >
+                    <IconShare />
+                    <span>Share</span>
+                </a>
+            </div>
         </div>
     );
 }
 
-function CaptureCommentCard({ comment, compact = false }) {
-    const indent = compact ? 0 : (comment._depth || 0) * 14;
+function CaptureCommentCard({ comment, postAuthor = "", compact = false }) {
+    const depth = compact ? 0 : (comment._depth || 0);
+    const indent = depth * 36;
     const inlineImages = getCommentMedia(comment);
+    const isOp = postAuthor && comment.author && comment.author !== "[deleted]" && comment.author === postAuthor;
+
     return (
-        <div
-            style={{ marginLeft: indent }}
-            className={`bg-[#1a1a1b] border border-[#343536] rounded p-2.5 ${comment._depth > 0 ? "border-l-2 border-l-[#ff4500]/60" : ""}`}
-        >
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#818384] mb-1">
-                <span className="font-medium text-[#d7dadc]">u/{comment.author || "[deleted]"}</span>
-                {comment.subreddit && (
-                    <>
-                        <span>·</span>
-                        <span>r/{comment.subreddit}</span>
-                    </>
-                )}
-                <span>·</span>
-                <span>{fmtUtc(comment.created_utc)}</span>
-                <span>·</span>
-                <span className="text-[#ff4500] font-medium">{comment.score ?? 0} pts</span>
-            </div>
-            <div className="text-[13px] text-[#d7dadc] whitespace-pre-wrap break-words leading-relaxed">
-                {comment.body ? <RichText text={comment.body} /> : "(no content)"}
-            </div>
-            {inlineImages.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 mt-1.5">
-                    {inlineImages.map((src, i) => (
-                        <a key={src} href={src} target="_blank" rel="noopener noreferrer">
-                            <img
-                                src={src}
-                                alt={`Comment media ${i + 1}`}
-                                loading="lazy"
-                                className="max-w-[260px] max-h-[260px] rounded border border-[#343536]"
-                                onError={(e) => { e.target.style.display = "none"; }}
-                            />
-                        </a>
-                    ))}
-                </div>
+        <div style={{ marginLeft: indent }} className="relative bg-[#0B1416] text-[#F2F4F5] font-sans">
+            {depth > 0 && (
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -left-[20px] -top-2 w-[20px] h-[28px] border-l border-b border-[#2D3B40] rounded-bl-xl"
+                />
             )}
+            <div className="flex gap-2.5 py-1.5 px-2">
+                <div className="flex flex-col items-center">
+                    <RedditAvatar author={comment.author} size={32} />
+                    <div className="flex-1 w-[1px] bg-[#2D3B40] mt-1.5 min-h-[8px]" aria-hidden="true" />
+                </div>
+                <div className="flex-1 min-w-0 pb-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[12px] leading-tight mt-1 mb-1">
+                        <span className="font-bold text-[#F2F4F5]">{comment.author || "[deleted]"}</span>
+                        {isOp && (
+                            <span className="text-[11px] font-bold text-[#648CFF] tracking-tight">OP</span>
+                        )}
+                        <span className="text-[#8BA2AD]">•</span>
+                        <span className="text-[#8BA2AD]" title={fmtUtc(comment.created_utc)}>{timeAgo(comment.created_utc)}</span>
+                    </div>
+                    <div className="text-[14px] text-[#F2F4F5] whitespace-pre-wrap break-words leading-relaxed">
+                        {comment.body ? <RichText text={comment.body} /> : "(no content)"}
+                    </div>
+                    {inlineImages.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 mt-1.5">
+                            {inlineImages.map((src, i) => (
+                                <a key={src} href={src} target="_blank" rel="noopener noreferrer">
+                                    <img
+                                        src={src}
+                                        alt={`Comment media ${i + 1}`}
+                                        loading="lazy"
+                                        className="max-w-[260px] max-h-[260px] rounded-lg border border-[#243238]"
+                                        onError={(e) => { e.target.style.display = "none"; }}
+                                    />
+                                </a>
+                            ))}
+                        </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-4 mt-2 text-[12px] font-semibold text-[#8BA2AD]">
+                        <span className="inline-flex items-center gap-1">
+                            <IconUp />
+                            <span className="text-[#F2F4F5]">{comment.score ?? 0}</span>
+                            <IconDown />
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <IconReply />
+                            <span>Reply</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <IconAward />
+                            <span>Award</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <IconShare />
+                            <span>Share</span>
+                        </span>
+                    </div>
+                </div>
+            </div>
         </div>
     );
 }
@@ -251,8 +380,6 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
     const [capturing, setCapturing] = useState(false);
     const [notice, setNotice] = useState("");
     const captureRef = useRef(null);
-    const postRef = useRef(null);
-    const commentRefs = useRef(new Map());
 
     useEffect(() => {
         if (!target?.postId) return;
@@ -457,26 +584,14 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
                                 className="mt-3 accent-[#ff4500] cursor-pointer"
                             />
                             <div className="flex-1 min-w-0">
-                                <div ref={postRef}>
-                                    <CapturePostCard post={post} />
-                                </div>
-                                <div className="flex justify-end mt-1">
-                                    <button
-                                        type="button"
-                                        disabled={capturing}
-                                        onClick={() => handleCapture(postRef.current, `rosint0x-post-${post.id}.png`)}
-                                        className="text-[11px] text-[#818384] hover:text-[#d7dadc] border border-[#343536] hover:border-[#818384] rounded px-2 py-0.5 transition-colors disabled:opacity-40"
-                                    >
-                                        Download post PNG
-                                    </button>
-                                </div>
+                                <CapturePostCard post={post} />
                             </div>
                         </div>
                     )}
 
                     {comments.length > 0 && (
-                        <div className="flex flex-col gap-2 mt-2">
-                            <p className="text-[11px] text-[#818384]">
+                        <div className="flex flex-col gap-0.5 mt-2">
+                            <p className="text-[11px] text-[#818384] mb-1.5">
                                 {comments.length} archived {comments.length === 1 ? "reply" : "replies"}
                             </p>
                             {comments.map((c) => (
@@ -489,22 +604,7 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
                                         className="mt-3 accent-[#ff4500] cursor-pointer"
                                     />
                                     <div className="flex-1 min-w-0">
-                                        <div ref={(el) => {
-                                            if (el) commentRefs.current.set(c.id, el);
-                                            else commentRefs.current.delete(c.id);
-                                        }}>
-                                            <CaptureCommentCard comment={c} />
-                                        </div>
-                                        <div className="flex justify-end mt-1">
-                                            <button
-                                                type="button"
-                                                disabled={capturing}
-                                                onClick={() => handleCapture(commentRefs.current.get(c.id), `rosint0x-comment-${c.id}.png`)}
-                                                className="text-[11px] text-[#818384] hover:text-[#d7dadc] border border-[#343536] hover:border-[#818384] rounded px-2 py-0.5 transition-colors disabled:opacity-40"
-                                            >
-                                                Download reply PNG
-                                            </button>
-                                        </div>
+                                        <CaptureCommentCard comment={c} postAuthor={post?.author || ""} />
                                     </div>
                                 </div>
                             ))}
@@ -519,16 +619,12 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
                     <p className="text-[11px] text-[#818384] mb-2">Screenshot preview ({selectedCount} selected)</p>
                     <div
                         ref={captureRef}
-                        className="bg-[#0d0d0d] border border-[#343536] rounded-lg p-4 flex flex-col gap-2"
+                        className="bg-[#0B1416] border border-[#243238] rounded-xl p-4 flex flex-col gap-1"
                     >
                         {selectedPost && <CapturePostCard post={selectedPost} />}
                         {selectedComments.map((c) => (
-                            <CaptureCommentCard key={c.id} comment={c} compact={!selectedPost} />
+                            <CaptureCommentCard key={c.id} comment={c} postAuthor={post?.author || ""} compact={!selectedPost} />
                         ))}
-                        <div className="flex items-center justify-between pt-2 mt-1 border-t border-[#272729] text-[10px] text-[#818384]">
-                            <span>Rosint0x archive capture</span>
-                            <span>{target.subreddit ? `r/${target.subreddit}` : `post/${target.postId}`}</span>
-                        </div>
                     </div>
                 </div>
             )}
