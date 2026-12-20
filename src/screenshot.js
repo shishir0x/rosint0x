@@ -42,13 +42,14 @@ function captureVideoFrame(video) {
 // Captures a DOM element to a PNG and downloads it locally.
 // Inlines external images/GIFs/avatars through /api/proxy-media and snapshots
 // video frames/posters so CORS does not blank out media inside the PNG.
-export async function captureElementPng(element, filename = "rosint0x-capture.png") {
+export async function captureElementPng(element, filename = "rosint0x-capture.png", { width } = {}) {
     if (!element) return { ok: false, skippedImages: false };
 
     const baseOpts = {
         backgroundColor: "#0B1416",
         pixelRatio: 2,
         cacheBust: false,
+        ...(width ? { width } : {}),
     };
 
     const restores = [];

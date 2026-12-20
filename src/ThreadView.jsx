@@ -631,7 +631,7 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
         if (!el || capturing) return;
         setCapturing(true);
         setNotice("");
-        const result = await captureElementPng(el, filename);
+        const result = await captureElementPng(el, filename, { width: 720 });
         setCapturing(false);
         if (!result.ok) {
             setNotice("Could not generate screenshot in this browser.");
@@ -682,6 +682,7 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
 
     const commentGuides = useMemo(() => computeGuides(comments), [comments]);
     const selectedGuides = useMemo(() => computeGuides(selectedComments), [selectedComments]);
+    const desktopSelectedCount = selectedCount;
 
     return (
         <div className="max-w-3xl mx-auto px-4 mt-4 pb-16">
@@ -787,14 +788,40 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
                 </div>
             )}
 
-            {/* Dedicated preview & capture container for bundled multi-item screenshots */}
+            {/* Visible responsive preview */}
             {selectedCount > 0 && (
                 <div className="mt-8">
-                    <p className="text-[11px] text-[#818384] mb-2">Screenshot preview ({selectedCount} selected)</p>
+                    <p className="text-[11px] text-[#818384] mb-2">Screenshot preview ({selectedCount} selected — exports as desktop 720px PNG)</p>
                     <div className="overflow-x-auto">
+                        <div className="bg-[#0B1416] border border-[#243238] rounded-xl p-2.5 sm:p-4 flex flex-col gap-1">
+                            {selectedPost && <CapturePostCard post={selectedPost} />}
+                            {selectedComments.map((c, i) => (
+                                <CaptureCommentCard
+                                    key={c.id}
+                                    comment={c}
+                                    postAuthor={post?.author || ""}
+                                    compact={!selectedPost}
+                                    isMobile={isMobile}
+                                    ancestorGuides={selectedGuides[i]?.ancestorGuides || []}
+                                    hasChildren={selectedGuides[i]?.hasChildren || false}
+                                />
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Off-screen fixed desktop-width (720px) container used for PNG export on all devices */}
+            {desktopSelectedCount > 0 && (
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none fixed -left-[9999px] top-0"
+                    style={{ width: 720 }}
+                >
                     <div
                         ref={captureRef}
-                        className="bg-[#0B1416] border border-[#243238] rounded-xl p-2.5 sm:p-4 flex flex-col gap-1"
+                        style={{ width: 720 }}
+                        className="bg-[#0B1416] border border-[#243238] rounded-xl p-4 flex flex-col gap-1 box-border"
                     >
                         {selectedPost && <CapturePostCard post={selectedPost} />}
                         {selectedComments.map((c, i) => (
@@ -803,12 +830,11 @@ export default function ThreadView({ target, arcticBase, isBlockedUser, onBack }
                                 comment={c}
                                 postAuthor={post?.author || ""}
                                 compact={!selectedPost}
-                                isMobile={isMobile}
+                                isMobile={false}
                                 ancestorGuides={selectedGuides[i]?.ancestorGuides || []}
                                 hasChildren={selectedGuides[i]?.hasChildren || false}
                             />
                         ))}
-                    </div>
                     </div>
                 </div>
             )}
